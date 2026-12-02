@@ -14,9 +14,10 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write
 
 env:
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '11.0.x'
 
 jobs:
   build-aot:
@@ -37,12 +38,12 @@ jobs:
             rid: any
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -67,13 +68,13 @@ jobs:
     needs: build-aot
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -100,64 +101,50 @@ jobs:
           dotnet pack Parser/Esolang.Brainfuck.Parser.csproj -c Release -o artifacts/nuget --no-build
           dotnet pack Processor/Esolang.Brainfuck.Processor.csproj -c Release -o artifacts/nuget --no-build
 
-      - name: Publish to NuGet.org
+      - name: NuGet login
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Stage packages to NuGet.org
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "${NUGET_API_KEY:-}" ]; then
-            echo "NUGET_API_KEY secret is not configured."
-            exit 1
-          fi
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
           shopt -s nullglob
-          push_nupkg() {
+          stage_nupkg() {
             local pkg="$1"
-            dotnet nuget push "$pkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
+            shift
+            dotnet package stage push "$pkg" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --group "brainfuck-${tag}" \
+              "$@"
           }
-          push_snupkg() {
-            local pkg="$1"
-            local snupkg="${pkg%.nupkg}.snupkg"
-            if [ -f "$snupkg" ]; then
-              dotnet nuget push "$snupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
-            fi
-          }
-          # Collect nupkg files in order:
-          # 1. RID-specific AOT packages (win-x64, linux-x64, osx-*, etc.)
-          # 2. any/portable package
+          # Stage packages in order:
+          # 1. RID-specific AOT packages (win-x64, linux-x64, osx-*, etc.) without symbols
+          #    (RID-specific AOT packages contain native binaries and have no valid snupkg)
+          # 2. any/portable package (with auto-detected sibling snupkg)
           # 3. no-RID meta package (the main dotnet-brainfuck tool entry point)
-          # 4. Library packages (Generator, Parser, Processor)
-          ordered_nupkgs=()
+          # 4. Library packages (Generator, Parser, Processor; with auto-detected sibling snupkgs)
           for pkg in artifacts/aot/*.nupkg; do
             [[ "$pkg" =~ \.(win|linux|osx|freebsd|android|ios)- ]] || continue
-            ordered_nupkgs+=("$pkg")
+            stage_nupkg "$pkg" --no-symbols
           done
           for pkg in artifacts/aot/*.nupkg; do
             [[ "$pkg" == *".any."* ]] || continue
-            ordered_nupkgs+=("$pkg")
+            stage_nupkg "$pkg"
           done
           for pkg in artifacts/aot/*.nupkg; do
             [[ "$pkg" =~ \.(win|linux|osx|freebsd|android|ios)- ]] && continue
             [[ "$pkg" == *".any."* ]] && continue
-            ordered_nupkgs+=("$pkg")
+            stage_nupkg "$pkg"
           done
           for pkg in artifacts/nuget/*.nupkg; do
-            ordered_nupkgs+=("$pkg")
-          done
-          # Upload all nupkg files first
-          for pkg in "${ordered_nupkgs[@]}"; do
-            push_nupkg "$pkg"
-          done
-          # Wait for NuGet.org to index nupkgs before pushing snupkgs
-          sleep 60
-          # Push snupkgs for managed packages only (any/portable + library packages)
-          # RID-specific AOT packages contain native binaries and have no valid snupkg
-          for pkg in artifacts/aot/*.nupkg; do
-            [[ "$pkg" == *".any."* ]] || continue
-            push_snupkg "$pkg"
-          done
-          for pkg in artifacts/nuget/*.nupkg; do
-            push_snupkg "$pkg"
+            stage_nupkg "$pkg"
           done
 
       - name: Publish to GitHub Packages

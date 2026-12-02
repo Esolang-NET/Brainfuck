@@ -6,15 +6,23 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-02
+
 ### Added
 
 - `Esolang.Brainfuck.Parser`: Added `CancellationToken` support to `BrainfuckSequenceEnumerable` via a new `CancellationToken` init-only property and constructor overloads accepting `CancellationToken`. The token is checked on every `MoveNext()` call and throws `OperationCanceledException` when cancellation is requested.
 - `Esolang.Brainfuck.Generator`: `SourceProductionContext.CancellationToken` is now propagated from the source generator pipeline into `BrainfuckSequenceEnumerable` during code generation.
 - `Esolang.Brainfuck.Interpreter`: The `parse` sub-command now propagates the CLI cancellation token into `BrainfuckSequenceEnumerable`.
 
+### Changed
+
+- Upgraded the .NET SDK version to `11.0.0` in `global.json` and CI workflows.
+- Migrated NuGet.org release workflow to Trusted Publishing (OIDC) and Staged Publishing (`dotnet package stage push`).
+- Updated `Esolang.Generator.Abstractions`, `Esolang.Processor.Abstractions`, and `Esolang.Interpreter.Abstractions` package references to `2.0.4`.
+
 ### Fixed
 
-- CI: Added `--no-symbols` flag to `push_nupkg` step in the release workflow to prevent automatic `.snupkg` uploads for RID-specific (NativeAOT) packages, which do not have valid symbol packages. Symbol packages for `any`/portable and library packages are still pushed explicitly via the dedicated `push_snupkg` step.
+- CI: Added `--no-symbols` flag to RID-specific (NativeAOT) package uploads in the release workflow to prevent automatic `.snupkg` uploads for packages without valid symbol packages.
 
 ## [2.0.1] - 2026-06-04
 
@@ -140,7 +148,8 @@ The format is based on Keep a Changelog.
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.4...HEAD
+[2.0.4]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.1...v2.0.4
 [2.0.1]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/Esolang-NET/Brainfuck/tree/v2.0.0
 [1.1.3]: https://github.com/Esolang-NET/Brainfuck/tree/v1.1.3
