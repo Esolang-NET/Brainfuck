@@ -15,6 +15,7 @@ permissions:
   contents: write
   packages: write
   id-token: write
+  attestations: write
 
 env:
   DOTNET_VERSION: '11.0.x'
@@ -69,7 +70,7 @@ jobs:
 
       - name: Pack
         run: |
-          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/
+          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
@@ -117,17 +118,26 @@ jobs:
         run: dotnet restore
 
       - name: Build
-        run: dotnet build --configuration Release --no-restore
+        run: dotnet build --configuration Release --no-restore -p:ContinuousIntegrationBuild=true
 
       - name: Test
         run: dotnet test --configuration Release --no-build --verbosity normal
 
       - name: Pack Libraries
         run: |
-          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -c Release -o artifacts/aot --no-build -p:ToolPackageRuntimeIdentifiers=""
-          dotnet pack Generator/Esolang.Brainfuck.Generator.csproj -c Release -o artifacts/nuget --no-build
-          dotnet pack Parser/Esolang.Brainfuck.Parser.csproj -c Release -o artifacts/nuget --no-build
-          dotnet pack Processor/Esolang.Brainfuck.Processor.csproj -c Release -o artifacts/nuget --no-build
+          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -c Release -o artifacts/aot --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
+          dotnet pack Generator/Esolang.Brainfuck.Generator.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+          dotnet pack Parser/Esolang.Brainfuck.Parser.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+          dotnet pack Processor/Esolang.Brainfuck.Processor.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            artifacts/aot/*.nupkg
+            artifacts/aot/*.snupkg
+            artifacts/nuget/*.nupkg
+            artifacts/nuget/*.snupkg
 
       - name: NuGet login
         id: nuget-login
