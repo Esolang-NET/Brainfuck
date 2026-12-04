@@ -1,19 +1,12 @@
 name: native-aot-ci
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'Interpreter/**'
-      - 'Processor/**'
-      - 'Parser/**'
-      - 'Shared/**'
-      - 'Directory.Build.props'
-      - 'Directory.Build.targets'
-      - 'global.json'
-      - '.github/workflows/aot.yml'
   pull_request:
     branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
