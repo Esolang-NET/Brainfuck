@@ -76,19 +76,19 @@ This project is licensed under the MIT License - see the [LICENSE](./LICENSE) fi
 
 | Project | NuGet | Summary |
 | --- | --- | --- |
-| [dotnet-brainfuck](./Interpreter/README.md) | [![NuGet: dotnet-brainfuck](https://img.shields.io/nuget/v/dotnet-brainfuck?logo=nuget&label=2.0.0)](https://www.nuget.org/packages/dotnet-brainfuck/) | brainfuck command line utility dotnet-brainfuck command. |
-| [Esolang.Brainfuck.Generator](./Generator/README.md) | [![NuGet: Esolang.Brainfuck.Generator](https://img.shields.io/nuget/v/Esolang.Brainfuck.Generator?logo=nuget&label=2.0.0)](https://www.nuget.org/packages/Esolang.Brainfuck.Generator/) | brainfuck method generator. |
-| [Esolang.Brainfuck.Parser](./Parser/README.md) | [![NuGet: Esolang.Brainfuck.Parser](https://img.shields.io/nuget/v/Esolang.Brainfuck.Parser?logo=nuget&label=2.0.0)](https://www.nuget.org/packages/Esolang.Brainfuck.Parser/) | brainfuck source parser. |
-| [Esolang.Brainfuck.Processor](./Processor/README.md) | [![NuGet: Esolang.Brainfuck.Processor](https://img.shields.io/nuget/v/Esolang.Brainfuck.Processor?logo=nuget&label=2.0.0)](https://www.nuget.org/packages/Esolang.Brainfuck.Processor/) | brainfuck processor. |
+| [dotnet-brainfuck](./Interpreter/README.md) | [![NuGet: dotnet-brainfuck](https://img.shields.io/nuget/v/dotnet-brainfuck?logo=nuget)](https://www.nuget.org/packages/dotnet-brainfuck/) | brainfuck command line utility dotnet-brainfuck command. |
+| [Esolang.Brainfuck.Generator](./Generator/README.md) | [![NuGet: Esolang.Brainfuck.Generator](https://img.shields.io/nuget/v/Esolang.Brainfuck.Generator?logo=nuget)](https://www.nuget.org/packages/Esolang.Brainfuck.Generator/) | brainfuck method generator. |
+| [Esolang.Brainfuck.Parser](./Parser/README.md) | [![NuGet: Esolang.Brainfuck.Parser](https://img.shields.io/nuget/v/Esolang.Brainfuck.Parser?logo=nuget)](https://www.nuget.org/packages/Esolang.Brainfuck.Parser/) | brainfuck source parser. |
+| [Esolang.Brainfuck.Processor](./Processor/README.md) | [![NuGet: Esolang.Brainfuck.Processor](https://img.shields.io/nuget/v/Esolang.Brainfuck.Processor?logo=nuget)](https://www.nuget.org/packages/Esolang.Brainfuck.Processor/) | brainfuck processor. |
 
 ## Framework Support
 
 | Project | Target frameworks |
 | --- | --- |
 | Esolang.Brainfuck.Generator | netstandard2.0 |
-| Esolang.Brainfuck.Parser | net8.0, net9.0, net10.0, netstandard2.1, netstandard2.0 |
-| Esolang.Brainfuck.Processor | net8.0, net9.0, net10.0, netstandard2.1, netstandard2.0 |
-| dotnet-brainfuck | net8.0, net9.0, net10.0 |
+| Esolang.Brainfuck.Parser | netstandard2.0, netstandard2.1, net10.0, net11.0 |
+| Esolang.Brainfuck.Processor | netstandard2.0, netstandard2.1, net10.0, net11.0 |
+| dotnet-brainfuck | net11.0 |
 
 ## Changelog
 
