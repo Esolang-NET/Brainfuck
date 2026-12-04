@@ -6,6 +6,20 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-04
+
+### Added
+
+- Added `.NET 11` (`net11.0`) target framework support across libraries, tests, and `dotnet-brainfuck` CLI tool, and upgraded C# language version to C# 15 (`LangVersion=15`).
+- Added package `<Description>` metadata to `Esolang.Brainfuck.Generator`, `Esolang.Brainfuck.Parser`, `Esolang.Brainfuck.Processor`, and `dotnet-brainfuck`.
+
+### Changed
+
+- **Breaking**: Dropped EOL `.NET 8` (`net8.0`) and `.NET 9` (`net9.0`) target frameworks across packages and tests; updated `dotnet-brainfuck` CLI tool to target `net11.0`.
+- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `3.0.0`.
+- `Esolang.Brainfuck.Interpreter`: included `osx-x64` in `ToolPackageRuntimeIdentifiers` to match the published Native AOT tool packages.
+- CI & Release workflows: installed both `.NET 10` and `.NET 11` runtimes, upgraded artifact actions to `v7`/`v8`, added per-RID build provenance attestation, and cleaned up unused `Directory.Build.targets` entries.
+
 ## [2.0.5] - 2026-12-03
 
 ### Added

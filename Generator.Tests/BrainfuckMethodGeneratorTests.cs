@@ -25,14 +25,10 @@ public class MethodGeneratorTests
         {
             // Add dependent DLL references when required.
             references =
-#if NET10_0_OR_GREATER
+#if NET11_0_OR_GREATER
+            Net110.References.All
+#elif NET10_0_OR_GREATER
             Net100.References.All
-#elif NET9_0_OR_GREATER
-            Net90.References.All
-#elif NET8_0_OR_GREATER
-            Net80.References.All
-#elif NET6_0_OR_GREATER
-            Net60.References.All
 #elif NET472_OR_GREATER
             Net472.References.All
 #endif

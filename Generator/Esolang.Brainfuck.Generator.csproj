@@ -6,6 +6,7 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <AnalyzerLanguage>cs</AnalyzerLanguage>
     <IsPublishable>false</IsPublishable>
+    <Description>Roslyn source generator for compiling Brainfuck programs into C# methods.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>esolang;brainfuck;generator;source-generator;roslyn-analyzer</PackageTags>
 
