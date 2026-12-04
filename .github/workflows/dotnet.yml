@@ -142,6 +142,75 @@ jobs:
         echo "$output2" | grep -q "IncrementPointer"
 
         dotnet tool uninstall dotnet-brainfuck
+
+    - name: Generator Package E2E (pack/build/run)
+      shell: bash
+      run: |
+        set -euo pipefail
+        rm -rf .artifacts/generator-e2e
+        mkdir -p .artifacts/generator-e2e/feed .artifacts/generator-e2e/app
+
+        dotnet pack Generator/Esolang.Brainfuck.Generator.csproj -o .artifacts/generator-e2e/feed
+
+        nupkg_path=$(find .artifacts/generator-e2e/feed -maxdepth 1 -type f -name "Esolang.Brainfuck.Generator.*.nupkg" ! -name "*.snupkg" | head -n 1)
+        if [ -z "$nupkg_path" ]; then
+          echo "Failed to find Esolang.Brainfuck.Generator nupkg in .artifacts/generator-e2e/feed"
+          exit 1
+        fi
+        nupkg_name=$(basename "$nupkg_path")
+        pkg_version=${nupkg_name#Esolang.Brainfuck.Generator.}
+        pkg_version=${pkg_version%.nupkg}
+        echo "Detected generator package version: $pkg_version"
+
+        printf '<Project />\n' > .artifacts/generator-e2e/Directory.Build.props
+        printf '<Project />\n' > .artifacts/generator-e2e/Directory.Build.targets
+
+        cat <<'EOF' > .artifacts/generator-e2e/nuget.config
+        <?xml version="1.0" encoding="utf-8"?>
+        <configuration>
+          <packageSources>
+            <clear />
+            <add key="local-feed" value="feed" />
+            <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+          </packageSources>
+        </configuration>
+        EOF
+
+        cat <<EOF > .artifacts/generator-e2e/app/GeneratorE2E.csproj
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <OutputType>Exe</OutputType>
+            <TargetFramework>net11.0</TargetFramework>
+            <Nullable>enable</Nullable>
+            <ImplicitUsings>enable</ImplicitUsings>
+            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageReference Include="Esolang.Brainfuck.Generator" Version="${pkg_version}" PrivateAssets="all" />
+          </ItemGroup>
+        </Project>
+        EOF
+
+        cat <<'EOF' > .artifacts/generator-e2e/app/Program.cs
+        using Esolang.Brainfuck;
+
+        Console.Write(BrainfuckProbe.Digits());
+
+        partial class BrainfuckProbe
+        {
+            [GenerateBrainfuckMethod("++++++[>++++++++<-]++++++++++[>.+<-]")]
+            public static partial string Digits();
+        }
+        EOF
+
+        (
+          cd .artifacts/generator-e2e/app
+          dotnet restore GeneratorE2E.csproj --configfile ../nuget.config --packages ../packages
+          dotnet build GeneratorE2E.csproj --no-restore --no-incremental
+          output=$(dotnet run --project GeneratorE2E.csproj --no-build)
+          echo "$output"
+          test "$output" = "0123456789"
+        )
     
     - name: Pack
       if: ${{ matrix.os == 'ubuntu-latest' }}
