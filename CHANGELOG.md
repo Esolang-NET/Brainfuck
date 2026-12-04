@@ -172,7 +172,8 @@ The format is based on Keep a Changelog.
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.5...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.5...v3.0.0
 [2.0.5]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.1...v2.0.4
 [2.0.1]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.0...v2.0.1
