@@ -103,7 +103,12 @@ public class BrainfuckMcpToolsTests
     [Test]
     public async Task RunAsync_OutputBytesAboveCap_IsClamped()
     {
-        var result = await BrainfuckMcpTools.RunAsync("+[>.+<]", maxOutputBytes: int.MaxValue);
+        // Producing the full 1 MiB cap takes ~5M steps, which can exceed the
+        // default 5s timeout on slow (Debug) CI runners; allow the cap.
+        var result = await BrainfuckMcpTools.RunAsync(
+            "+[>.+<]",
+            timeoutMs: BrainfuckMcpTools.TimeoutMsCap,
+            maxOutputBytes: int.MaxValue);
 
         await Assert.That(result.Status).IsEqualTo("output_limit");
         await Assert.That(Convert.FromBase64String(result.OutputBase64).Length)
