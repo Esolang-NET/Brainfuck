@@ -8,7 +8,7 @@ The format is based on Keep a Changelog.
 
 ### Added
 
-- Added `dotnet-brainfuck-mcp` (`Esolang.Brainfuck.Interpreter.Mcp`): a Model Context Protocol (MCP) server over stdio exposing a single `brainfuck_run` tool for one-shot Brainfuck execution with step, time, and output limits. It ships as a separate Native AOT dotnet tool package with the `McpServer` package type and `.mcp/server.json`, keeping the MCP SDK out of the `dotnet-brainfuck` CLI binary.
+- Added `dotnet-brainfuck-mcp` (`Esolang.Brainfuck.Interpreter.Mcp`): a Model Context Protocol (MCP) server over stdio exposing a single `brainfuck_run` tool for one-shot Brainfuck execution with step, time, and output limits. Input text is encoded as UTF-8 and fed byte by byte; output is returned as UTF-8 text plus base64 bytes. It ships as a separate Native AOT dotnet tool package with the `McpServer` package type and `.mcp/server.json`, keeping the MCP SDK out of the `dotnet-brainfuck` CLI binary.
 
 ### Changed
 
