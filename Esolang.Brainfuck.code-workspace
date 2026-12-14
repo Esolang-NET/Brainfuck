@@ -25,6 +25,14 @@
 			"name": "Esolang.Brainfuck.Interpreter.Tests"
 		},
 		{
+			"path": "Interpreter.Mcp",
+			"name": "Esolang.Brainfuck.Interpreter.Mcp"
+		},
+		{
+			"path": "Interpreter.Mcp.Tests",
+			"name": "Esolang.Brainfuck.Interpreter.Mcp.Tests"
+		},
+		{
 			"path": "Parser",
 			"name": "Esolang.Brainfuck.Parser"
 		},
@@ -62,6 +70,8 @@
 			"Generator.UseConsole": true,
 			"Interpreter": true,
 			"Interpreter.Tests": true,
+			"Interpreter.Mcp": true,
+			"Interpreter.Mcp.Tests": true,
 			"Parser": true,
 			"Parser.Tests": true,
 			"Processor": true,

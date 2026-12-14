@@ -1,0 +1,254 @@
+﻿using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using System.ComponentModel;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Esolang.Brainfuck.Interpreter.Mcp;
+
+/// <summary>
+/// Structured result of a single <c>brainfuck_run</c> MCP tool call.
+/// </summary>
+/// <param name="Status">
+/// One of <c>completed</c>, <c>step_limit</c>, <c>timeout</c>,
+/// <c>output_limit</c>, <c>invalid_request</c>, or <c>runtime_error</c>.
+/// </param>
+/// <param name="OutputText">Program output decoded as UTF-8 (invalid sequences are replaced).</param>
+/// <param name="OutputBase64">Program output bytes, base64-encoded.</param>
+/// <param name="Steps">Number of executed Brainfuck instructions.</param>
+/// <param name="Truncated">Whether output was cut off by the output limit.</param>
+/// <param name="Error">Error detail, or <see langword="null"/> on success.</param>
+public sealed record BrainfuckRunResult(
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("outputText")] string OutputText,
+    [property: JsonPropertyName("outputBase64")] string OutputBase64,
+    [property: JsonPropertyName("steps")] long Steps,
+    [property: JsonPropertyName("truncated")] bool Truncated,
+    [property: JsonPropertyName("error")] string? Error);
+
+/// <summary>
+/// Source-generated JSON metadata for the MCP tool surface (Native AOT safe).
+/// </summary>
+[JsonSerializable(typeof(BrainfuckRunResult))]
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(long?))]
+[JsonSerializable(typeof(int?))]
+sealed partial class BrainfuckMcpJsonContext : JsonSerializerContext;
+
+/// <summary>
+/// MCP tools exposed by <c>dotnet-brainfuck-mcp</c>.
+/// </summary>
+[McpServerToolType]
+public static class BrainfuckMcpTools
+{
+    /// <summary>Default maximum number of executed instructions.</summary>
+    public const long DefaultMaxSteps = 10_000_000;
+    /// <summary>Server-side cap for the maximum number of executed instructions.</summary>
+    public const long MaxStepsCap = 100_000_000;
+    /// <summary>Default execution timeout in milliseconds.</summary>
+    public const int DefaultTimeoutMs = 5_000;
+    /// <summary>Server-side cap for the execution timeout in milliseconds.</summary>
+    public const int TimeoutMsCap = 30_000;
+    /// <summary>Default maximum number of output bytes returned.</summary>
+    public const int DefaultMaxOutputBytes = 65_536;
+    /// <summary>Server-side cap for the maximum number of output bytes returned.</summary>
+    public const int MaxOutputBytesCap = 1_048_576;
+    /// <summary>Maximum accepted source length in characters.</summary>
+    public const int MaxSourceLength = 1_000_000;
+    /// <summary>Maximum accepted input length in characters.</summary>
+    public const int MaxInputLength = 65_536;
+
+    /// <summary>
+    /// Runs a Brainfuck program once (one-shot, no session) and returns its output.
+    /// </summary>
+    /// <param name="source">Brainfuck source code using the default syntax (&gt; &lt; + - . , [ ]).</param>
+    /// <param name="input">Optional input text fed to ',' instructions; reads past the end yield NUL.</param>
+    /// <param name="maxSteps">Maximum executed instructions (default 10000000, capped at 100000000).</param>
+    /// <param name="timeoutMs">Execution timeout in milliseconds (default 5000, capped at 30000).</param>
+    /// <param name="maxOutputBytes">Maximum output bytes returned (default 65536, capped at 1048576).</param>
+    /// <param name="cancellationToken">Cancellation token supplied by the MCP host.</param>
+    /// <returns>The structured run result.</returns>
+    [McpServerTool(
+        Name = "brainfuck_run",
+        Title = "Run Brainfuck",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false,
+        UseStructuredContent = true,
+        OutputSchemaType = typeof(BrainfuckRunResult))]
+    [Description("Run a Brainfuck program once with the default syntax and return its output. " +
+        "Execution is bounded by maxSteps, timeoutMs, and maxOutputBytes (server-side caps apply). " +
+        "Input is supplied up front; there is no interactive I/O or session state.")]
+    public static async Task<BrainfuckRunResult> RunAsync(
+        [Description("Brainfuck source code using the default syntax (> < + - . , [ ]).")] string source,
+        [Description("Optional input text fed to ',' instructions. Reads past the end yield NUL.")] string? input = null,
+        [Description("Maximum executed instructions. Default 10000000, capped at 100000000.")] long? maxSteps = null,
+        [Description("Execution timeout in milliseconds. Default 5000, capped at 30000.")] int? timeoutMs = null,
+        [Description("Maximum output bytes returned. Default 65536, capped at 1048576.")] int? maxOutputBytes = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (source is null || source.Length > MaxSourceLength)
+            return Invalid($"source must be at most {MaxSourceLength} characters.");
+        if (input is not null && input.Length > MaxInputLength)
+            return Invalid($"input must be at most {MaxInputLength} characters.");
+        if (maxSteps is <= 0 || timeoutMs is <= 0 || maxOutputBytes is <= 0)
+            return Invalid("maxSteps, timeoutMs, and maxOutputBytes must be positive when specified.");
+
+        var effectiveMaxSteps = Math.Min(maxSteps ?? DefaultMaxSteps, MaxStepsCap);
+        var effectiveTimeoutMs = Math.Min(timeoutMs ?? DefaultTimeoutMs, TimeoutMsCap);
+        var effectiveMaxOutputBytes = Math.Min(maxOutputBytes ?? DefaultMaxOutputBytes, MaxOutputBytesCap);
+
+        // The processor loop never yields for non-I/O instructions, so run it on a
+        // worker thread to keep the MCP transport responsive to cancellation.
+        return await Task.Run(
+            () => RunCore(source, input, effectiveMaxSteps, effectiveTimeoutMs, effectiveMaxOutputBytes, cancellationToken),
+            CancellationToken.None).ConfigureAwait(false);
+    }
+
+    static BrainfuckRunResult Invalid(string error)
+        => new("invalid_request", string.Empty, string.Empty, 0, false, error);
+
+    static async Task<BrainfuckRunResult> RunCore(
+        string source,
+        string? input,
+        long maxSteps,
+        int timeoutMs,
+        int maxOutputBytes,
+        CancellationToken cancellationToken)
+    {
+        var output = new List<byte>();
+        long steps = 0;
+        var truncated = false;
+        string status;
+        string? error = null;
+
+        using var timeoutSource = new CancellationTokenSource(timeoutMs);
+        using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+        var token = linkedSource.Token;
+
+        try
+        {
+            var sequences = new BrainfuckSequenceEnumerable(source)
+                .Select(static v => v.Sequence)
+                .ToArray()
+                .AsMemory();
+            var context = new Processor.BrainfuckContext(sequences, Stack: [0], SequencesIndex: 0, StackIndex: 0);
+            var inputIndex = 0;
+
+            while (Processor.SequenceCommands.BrainfuckSequenceCommand.TryGetCommand(context, out var command))
+            {
+                if (steps >= maxSteps)
+                {
+                    status = "step_limit";
+                    error = $"Step limit of {maxSteps} reached.";
+                    return Result(status, output, steps, truncated, error);
+                }
+                steps++;
+
+                if (command.IsIoCommand)
+                {
+                    var ioEvent = await command.GetIoEventAsync(token).ConfigureAwait(false);
+                    if (ioEvent is Esolang.Processor.IOEvent.InputCharEvent inputCharEvent)
+                    {
+                        inputCharEvent.Write(input is not null && inputIndex < input.Length ? input[inputIndex++] : '\0');
+                    }
+                    else if (ioEvent is Esolang.Processor.IOEvent.OutputCharEvent outputCharEvent)
+                    {
+                        if (output.Count >= maxOutputBytes)
+                        {
+                            truncated = true;
+                            return Result("output_limit", output, steps, truncated,
+                                $"Output limit of {maxOutputBytes} bytes reached.");
+                        }
+                        output.Add((byte)outputCharEvent.Output);
+                    }
+                    context = ioEvent is null
+                        ? await command.ExecuteAsync(token).ConfigureAwait(false)
+                        : await command.ExecuteAsync(ioEvent, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    context = await command.ExecuteAsync(token).ConfigureAwait(false);
+                }
+            }
+
+            status = "completed";
+        }
+        catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            status = "timeout";
+            error = $"Execution timed out after {timeoutMs} ms.";
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            status = "runtime_error";
+            error = ex.Message;
+        }
+
+        return Result(status, output, steps, truncated, error);
+
+        static BrainfuckRunResult Result(string status, List<byte> output, long steps, bool truncated, string? error)
+        {
+            var bytes = output.ToArray();
+            return new(
+                status,
+                Encoding.UTF8.GetString(bytes),
+                Convert.ToBase64String(bytes),
+                steps,
+                truncated,
+                error);
+        }
+    }
+}
+
+/// <summary>
+/// Hosts the Brainfuck MCP server over stdio.
+/// </summary>
+public static class BrainfuckMcpServer
+{
+    /// <summary>
+    /// Runs the MCP server on stdin/stdout until the client disconnects or
+    /// <paramref name="cancellationToken"/> is cancelled. Nothing is written to
+    /// stdout except MCP protocol messages.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Process exit code.</returns>
+    public static async Task<int> RunAsync(CancellationToken cancellationToken = default)
+    {
+        var serializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            TypeInfoResolver = BrainfuckMcpJsonContext.Default,
+        };
+
+        var options = new McpServerOptions
+        {
+            ServerInfo = new Implementation
+            {
+                Name = "dotnet-brainfuck-mcp",
+                Title = "Brainfuck (Esolang-NET)",
+                Version = typeof(BrainfuckMcpServer).Assembly.GetName().Version?.ToString() ?? "3.0.0",
+            },
+            ServerInstructions =
+                "Use brainfuck_run to execute Brainfuck programs (default syntax) and verify their output. " +
+                "Execution is one-shot and bounded by step, time, and output limits.",
+            ToolCollection =
+            [
+                // Explicit registration only; no assembly scanning (Native AOT).
+                McpServerTool.Create(
+                    (Func<string, string?, long?, int?, int?, CancellationToken, Task<BrainfuckRunResult>>)BrainfuckMcpTools.RunAsync,
+                    new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
+            ],
+        };
+
+        var transport = new StdioServerTransport(options, loggerFactory: null);
+        await using var server = McpServer.Create(transport, options, loggerFactory: null, serviceProvider: null);
+        await server.RunAsync(cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+}

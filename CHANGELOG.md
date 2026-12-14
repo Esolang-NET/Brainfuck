@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- Added `dotnet-brainfuck-mcp` (`Esolang.Brainfuck.Interpreter.Mcp`): a Model Context Protocol (MCP) server over stdio exposing a single `brainfuck_run` tool for one-shot Brainfuck execution with step, time, and output limits. It ships as a separate Native AOT dotnet tool package with the `McpServer` package type and `.mcp/server.json`, keeping the MCP SDK out of the `dotnet-brainfuck` CLI binary.
+
 ### Changed
 
 - `dotnet-brainfuck`: enabled `StripSymbols` for Native AOT tool packages, separating native symbols into a `.dbg` file instead of embedding them in the executable, and excluding symbol files from the publish output so they are not shipped in the RID tool packages. This reduces the linux-x64 executable from about 9.9 MB to about 3.7 MB.

@@ -11,6 +11,8 @@
   <Project Path="samples/Generator.UseConsole/Esolang.Brainfuck.Generator.UseConsole.csproj" />
   <Project Path="Interpreter/Esolang.Brainfuck.Interpreter.csproj" />
   <Project Path="Interpreter.Tests/Esolang.Brainfuck.Interpreter.Tests.csproj" />
+  <Project Path="Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj" />
+  <Project Path="Interpreter.Mcp.Tests/Esolang.Brainfuck.Interpreter.Mcp.Tests.csproj" />
   <Project Path="Parser.Tests/Esolang.Brainfuck.Parser.Tests.csproj" />
   <Project Path="Parser/Esolang.Brainfuck.Parser.csproj" />
   <Project Path="Processor.Tests/Esolang.Brainfuck.Processor.Tests.csproj" />
