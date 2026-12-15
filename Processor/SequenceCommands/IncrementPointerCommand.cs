@@ -35,9 +35,11 @@ public sealed record IncrementPointerCommand(BrainfuckContext Context) : Brainfu
     void IncrementPointer(out int sequencesIndex, out ImmutableArray<byte> stack, out int stackIndex)
     {
         sequencesIndex = Context.SequencesIndex + 1;
-        stack = sequencesIndex < Context.Stack.Length
-            ? Context.Stack
-            : Context.Stack.Add(0);
         stackIndex = Context.StackIndex + 1;
+        stack = stackIndex < Context.Stack.Length
+            ? Context.Stack
+            : stackIndex == Context.Stack.Length
+                ? Context.Stack.Add(0)
+                : Context.Stack.AddRange(new byte[stackIndex - Context.Stack.Length + 1]);
     }
 }
