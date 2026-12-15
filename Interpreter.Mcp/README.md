@@ -2,6 +2,8 @@
 
 Model Context Protocol (MCP) server for Brainfuck programs, served over stdio.
 
+<!-- mcp-name: io.github.esolang-net/brainfuck-mcp -->
+
 ## Install
 
 ```bash
