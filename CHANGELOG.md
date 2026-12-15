@@ -6,6 +6,12 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-15
+
+### Changed
+
+- `dotnet-brainfuck-mcp`: prepared for listing in the official MCP Registry. Added the ownership-verification marker (`mcp-name: io.github.esolang-net/brainfuck-mcp`) to the package README, corrected `registryBaseUrl` in `.mcp/server.json` to `https://api.nuget.org/v3/index.json`, and added `"runtimeHint": "dnx"` so registry clients invoke the server via `dnx`.
+
 ## [3.2.0] - 2026-12-15
 
 ### Added
@@ -183,7 +189,8 @@ The format is based on Keep a Changelog.
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.1...HEAD
+[3.2.1]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.0.0...v3.2.0
 [3.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.5...v3.0.0
 [2.0.5]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.4...v2.0.5
