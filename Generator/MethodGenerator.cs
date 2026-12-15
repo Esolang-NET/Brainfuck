@@ -149,9 +149,7 @@ public partial class MethodGenerator : IIncrementalGenerator
                     continue;
                 }
 
-                var generated = Emit(context, source, currentLanguageVersion, compilation, types);
-                if (generated is not { } method)
-                    continue;
+                var method = Emit(context, source, currentLanguageVersion, compilation, types);
 
                 if (builder.Length == 0)
                     builder.Append(GeneratedMethodsFileHeader);

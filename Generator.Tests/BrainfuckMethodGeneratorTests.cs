@@ -391,6 +391,26 @@ public class MethodGeneratorTests
                 "1_O",
                 "System.Collections.Generic.IAsyncEnumerable<byte>",
                 "string input");
+            // ValueTask<string> (non-nullable) with no output command:
+            // empty-string return code path.
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_P",
+                "System.Threading.Tasks.ValueTask<string>",
+                options: "#nullable disable");
+            // Synchronous TextReader input + TextWriter output.
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_Q+,.",
+                "void",
+                "System.IO.TextReader input, System.IO.TextWriter output");
+            // Task<int> / ValueTask<int> with PipeWriter output (await path).
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_R+.",
+                "System.Threading.Tasks.Task<int>",
+                "System.IO.Pipelines.PipeWriter output");
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_S+.",
+                "System.Threading.Tasks.ValueTask<int>",
+                "System.IO.Pipelines.PipeWriter output");
             static object?[] ReturnTypeAndParameterPatternsTest(string source, string returnType, string parameters = "", string options = "")
                 => [source, returnType, parameters, options];
         }
@@ -513,6 +533,11 @@ public class MethodGeneratorTests
             yield return DiagnoticsTest(["BF0006"], "6_6.", "string", "System.IO.TextWriter output");
             // BF0003: Invalid parameter (e.g., int - unsupported)
             yield return DiagnoticsTest(["BF0003"], "1+", "void", "int invalidParam");
+            // BF0005: in/out/ref parameter modifiers are not supported.
+            // The error stub must still format all three modifiers.
+            yield return DiagnoticsTest(["BF0005"], "9_1+", "void", "in int a, out int b, ref int c");
+            // BF0004: duplicate ILogger parameter
+            yield return DiagnoticsTest(["BF0004"], "9_2+", "void", "Microsoft.Extensions.Logging.ILogger logger1, Microsoft.Extensions.Logging.ILogger logger2");
             static object?[] DiagnoticsTest(string[] expected, string source, string returnType, string parameters = "", string options = "", int sourceCount = 3)
                 => [expected, source, returnType, parameters, options, sourceCount];
         }
@@ -1088,5 +1113,46 @@ public class MethodGeneratorTests
             """;
         RunGeneratorsAndUpdateCompilation(source, out _, out var diagnostics, cancellationToken: CancellationToken);
         await Assert.That(diagnostics).Contains(d => d.Id == "BF0011").Because("Expected BF0011 diagnostic");
+    }
+    [Test]
+    [Arguments(LanguageVersion.Default)]
+    [Arguments(LanguageVersion.Latest)]
+    [Arguments(LanguageVersion.Preview)]
+    [Arguments(LanguageVersion.LatestMajor)]
+    public async Task LanguageVersionAtLeastCSharp8_NoWarning(LanguageVersion languageVersion, CancellationToken CancellationToken)
+    {
+        var source = """
+            using Esolang.Brainfuck;
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateBrainfuckMethod("+")]
+                public static partial void SampleMethod();
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(
+            source,
+            out var outputCompilation,
+            out var diagnostics,
+            languageVersion,
+            CancellationToken);
+        await Assert.That(diagnostics).DoesNotContain(v => v.Id == "BF0010");
+        await Assert.That(outputCompilation.SyntaxTrees).Count().IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task NoAttributedMethod_GeneratesNothing(CancellationToken CancellationToken)
+    {
+        var source = """
+            namespace TestProject;
+            public class TestClass
+            {
+                public static void SampleMethod() {}
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        await Assert.That(diagnostics).IsEmpty();
+        // Only the attribute definition tree is added; no generated methods file.
+        await Assert.That(outputCompilation.SyntaxTrees).Count().IsEqualTo(2);
     }
 }

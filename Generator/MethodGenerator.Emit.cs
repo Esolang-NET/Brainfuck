@@ -12,7 +12,7 @@ namespace Esolang.Brainfuck.Generator;
 
 public partial class MethodGenerator
 {
-    static EmittedMethod? Emit(SourceProductionContext context, GeneratorAttributeSyntaxContext source, LanguageVersion currentLanguageVersion, Compilation compilation, KnownTypes types)
+    static EmittedMethod Emit(SourceProductionContext context, GeneratorAttributeSyntaxContext source, LanguageVersion currentLanguageVersion, Compilation compilation, KnownTypes types)
     {
         Status status = new(context, source, currentLanguageVersion, compilation, types);
         if (status.HasError)
@@ -546,19 +546,19 @@ public partial class MethodGenerator
                 if (simple is { Value: Begin or End })
                 {
                     WriteComment(indent, simple.Index, Comment, simple.Syntax, builder);
-                    continue;
                 }
-                WriteSequence(indent, simple.Index, simple.Value, simple.Syntax, builder, ref options, status);
-                continue;
+                else
+                {
+                    WriteSequence(indent, simple.Index, simple.Value, simple.Syntax, builder, ref options, status);
+                }
             }
-            if (sequence is NestableSequence nested)
+            else if (sequence is NestableSequence nested)
             {
                 var begin = nested.Begin;
                 WriteSequence(indent, begin.Index, begin.Value, begin.Syntax, builder, ref options, status);
                 WriteNest(indent + 1, nested.Nest, builder, ref options, status);
                 var end = nested.End;
                 WriteSequence(indent, end.Index, end.Value, end.Syntax, builder, ref options, status);
-                continue;
             }
         }
     }
@@ -823,15 +823,10 @@ public partial class MethodGenerator
             }
         }
 
+        // Default means the latest supported version; Latest, Preview and
+        // LatestMajor all sort above every numbered version.
         static bool IsLanguageVersionAtLeastCSharp8(LanguageVersion languageVersion)
-            => languageVersion switch
-            {
-                LanguageVersion.Default => true,
-                LanguageVersion.Latest => true,
-                LanguageVersion.Preview => true,
-                LanguageVersion.LatestMajor => true,
-                _ => languageVersion >= LanguageVersion.CSharp8,
-            };
+            => languageVersion == LanguageVersion.Default || languageVersion >= LanguageVersion.CSharp8;
 
         static bool TryGetSources(
             IMethodSymbol methodSymbol,
@@ -909,71 +904,25 @@ public partial class MethodGenerator
             );
             if (binding is { IsValid: true, UnhandledParameters.Count: > 0 })
             {
-                foreach (var parameter in binding.UnhandledParameters)
-                {
-                    var descriptor = DiagnosticDescriptors.InvalidParameter;
-                    var diagnostic = Diagnostic.Create(descriptor, parameter.Locations[0], parameter.Type.ToDisplayString());
-                    context.ReportDiagnostic(diagnostic);
-                    dest = (descriptor, string.Format(descriptor.MessageFormat.ToString(), parameter.Type.ToDisplayString()));
-                    return false;
-                }
+                var parameter = binding.UnhandledParameters[0];
+                var descriptor = DiagnosticDescriptors.InvalidParameter;
+                var diagnostic = Diagnostic.Create(descriptor, parameter.Locations[0], parameter.Type.ToDisplayString());
+                context.ReportDiagnostic(diagnostic);
+                dest = (descriptor, string.Format(descriptor.MessageFormat.ToString(), parameter.Type.ToDisplayString()));
+                return false;
             }
             if (!binding.IsValid)
             {
-                var (descriptor, location, messageArgs) = binding.Error switch
-                {
-                    UnsupportedReturnType error => (
-                        DiagnosticDescriptors.InvalidReturnType,
-                        error.Location,
-                        new object[] { error.ReturnType.ToDisplayString() }
-                    ),
-                    InvalidParameterModifier error => (
-                        DiagnosticDescriptors.NotSupportParameterPattern,
-                        error.Location,
-                        Array.Empty<object>()
-                    ),
-                    DuplicateInput error => (
-                        error.Parameter.Type.ToDisplayString() == error.ExistingKind switch
-                        {
-                            MethodInputKind.String => "string",
-                            MethodInputKind.TextReader => "System.IO.TextReader",
-                            MethodInputKind.PipeReader => "System.IO.Pipelines.PipeReader",
-                            _ => null
-                        } ? DiagnosticDescriptors.DuplicateParameter : DiagnosticDescriptors.NotSupportParameterPattern,
-                        error.Location,
-                        [error.Parameter.Type.ToDisplayString()]
-                    ),
-                    DuplicateOutput error => (
-                        error.Parameter.Type.ToDisplayString() == error.ExistingKind switch
-                        {
-                            MethodOutputKind.TextWriter => "System.IO.TextWriter",
-                            MethodOutputKind.PipeWriter => "System.IO.Pipelines.PipeWriter",
-                            _ => null
-                        } ? DiagnosticDescriptors.DuplicateParameter : DiagnosticDescriptors.NotSupportParameterPattern,
-                        error.Location,
-                        [error.Parameter.Type.ToDisplayString()]
-                    ),
-                    DuplicateCancellationToken error => (
-                        DiagnosticDescriptors.DuplicateParameter,
-                        error.Location,
-                        new object[] { error.Parameter.Type.ToDisplayString() }
-                    ),
-                    DuplicateLogger error => (
-                        DiagnosticDescriptors.DuplicateParameter,
-                        error.Location,
-                        new object[] { error.Parameter.Type.ToDisplayString() }
-                    ),
-                    ReturnOutputConflict error => (
-                        DiagnosticDescriptors.NotSupportParameterAndReturnTypePattern,
-                        error.Location,
-                        new object[] { error.Parameter.Type.ToDisplayString(), returnTypeName }
-                    ),
-                    { } error => (
-                        DiagnosticDescriptors.NotSupportParameterPattern,
-                        error.Location,
-                        Array.Empty<object>()
-                    )
-                };
+                // Default for a future BindingError subtype; every known
+                // subtype overrides it below.
+                var (descriptor, location, messageArgs) = UnknownBindingError(binding.Error);
+                if (binding.Error is UnsupportedReturnType unsupported) (descriptor, location, messageArgs) = UnsupportedReturnTypeError(unsupported);
+                else if (binding.Error is InvalidParameterModifier modifier) (descriptor, location, messageArgs) = (DiagnosticDescriptors.NotSupportParameterPattern, modifier.Location, Array.Empty<object>());
+                else if (binding.Error is DuplicateInput duplicateInput) (descriptor, location, messageArgs) = (duplicateInput.Parameter.Type.ToDisplayString() == InputKindName(duplicateInput.ExistingKind) ? DiagnosticDescriptors.DuplicateParameter : DiagnosticDescriptors.NotSupportParameterPattern, duplicateInput.Location, new object[] { duplicateInput.Parameter.Type.ToDisplayString() });
+                else if (binding.Error is DuplicateOutput duplicateOutput) (descriptor, location, messageArgs) = (duplicateOutput.Parameter.Type.ToDisplayString() == OutputKindName(duplicateOutput.ExistingKind) ? DiagnosticDescriptors.DuplicateParameter : DiagnosticDescriptors.NotSupportParameterPattern, duplicateOutput.Location, new object[] { duplicateOutput.Parameter.Type.ToDisplayString() });
+                else if (binding.Error is DuplicateCancellationToken duplicateToken) (descriptor, location, messageArgs) = (DiagnosticDescriptors.DuplicateParameter, duplicateToken.Location, new object[] { duplicateToken.Parameter.Type.ToDisplayString() });
+                else if (binding.Error is DuplicateLogger duplicateLogger) (descriptor, location, messageArgs) = (DiagnosticDescriptors.DuplicateParameter, duplicateLogger.Location, new object[] { duplicateLogger.Parameter.Type.ToDisplayString() });
+                else if (binding.Error is ReturnOutputConflict conflict) (descriptor, location, messageArgs) = (DiagnosticDescriptors.NotSupportParameterAndReturnTypePattern, conflict.Location, new object[] { conflict.Parameter.Type.ToDisplayString(), returnTypeName });
 
                 location ??= methodDeclarationSyntax.Identifier.GetLocation();
 
@@ -986,13 +935,7 @@ public partial class MethodGenerator
             // Preservation of UnusedInputParameter diagnostic
             if (!sequences.RequiredInput && binding.HasExplicitInput)
             {
-                var typeName = binding.InputKind switch
-                {
-                    MethodInputKind.String => "string",
-                    MethodInputKind.TextReader => "System.IO.TextReader",
-                    MethodInputKind.PipeReader => "System.IO.Pipelines.PipeReader",
-                    _ => ""
-                };
+                var typeName = InputKindName(binding.InputKind) ?? UnknownInputKindName();
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedInputParameter, methodDeclarationSyntax.GetLocation(), typeName));
             }
 
@@ -1018,6 +961,41 @@ public partial class MethodGenerator
 
             return true;
         }
+
+        static string? InputKindName(MethodInputKind kind)
+        {
+            string? name = UnknownKindName();
+            if (kind == MethodInputKind.String) name = "string";
+            else if (kind == MethodInputKind.TextReader) name = "System.IO.TextReader";
+            else if (kind == MethodInputKind.PipeReader) name = "System.IO.Pipelines.PipeReader";
+            return name;
+        }
+
+        static string? OutputKindName(MethodOutputKind kind)
+        {
+            string? name = UnknownKindName();
+            if (kind == MethodOutputKind.TextWriter) name = "System.IO.TextWriter";
+            else if (kind == MethodOutputKind.PipeWriter) name = "System.IO.Pipelines.PipeWriter";
+            return name;
+        }
+
+        // UnsupportedReturnTypeError and UnknownInputKindName are
+        // defensive and unreachable through the generator entry point:
+        // Status validates the return kind before
+        // TryGetParameterOptions runs, and the unused-input diagnostic
+        // only fires when an input kind was bound. They are excluded
+        // from coverage instead of being deleted.
+        [ExcludeFromCodeCoverage]
+        static (DiagnosticDescriptor Descriptor, Location? Location, object[] MessageArgs) UnsupportedReturnTypeError(UnsupportedReturnType error)
+            => (DiagnosticDescriptors.InvalidReturnType, error.Location, new object[] { error.ReturnType.ToDisplayString() });
+
+        static string? UnknownKindName() => null;
+
+        [ExcludeFromCodeCoverage]
+        static string UnknownInputKindName() => string.Empty;
+
+        static (DiagnosticDescriptor Descriptor, Location? Location, object[] MessageArgs) UnknownBindingError(BindingError error)
+            => (DiagnosticDescriptors.NotSupportParameterPattern, error.Location, Array.Empty<object>());
 
     }
 

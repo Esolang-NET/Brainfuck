@@ -1,6 +1,7 @@
 ﻿using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -240,6 +241,11 @@ public static class BrainfuckMcpServer
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Process exit code.</returns>
+    // Stdio entry point: binds the server to this process's stdin/stdout,
+    // so it cannot run in-process without hijacking the test runner's
+    // stdio. The server loop itself is covered through the internal
+    // RunAsync(ITransport, ...) overload over pipe transports.
+    [ExcludeFromCodeCoverage]
     public static async Task<int> RunAsync(CancellationToken cancellationToken = default)
     {
         var options = CreateOptions();
@@ -278,15 +284,28 @@ public static class BrainfuckMcpServer
     internal static async Task<int> RunAsync(ITransport transport, McpServerOptions options, CancellationToken cancellationToken = default)
     {
         await using var server = McpServer.Create(transport, options, loggerFactory: null, serviceProvider: null);
+        await RunQuietlyAsync(server, cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    // Defensive: McpServer.RunAsync currently completes gracefully on
+    // cancellation (verified for a pre-cancelled token, mid-run
+    // cancellation, and a transport channel faulting with
+    // OperationCanceledException), so the catch is unreachable through
+    // the SDK today. It stays so a future SDK that propagates
+    // cancellation still exits quietly on Ctrl+C / host shutdown
+    // instead of dumping a stack trace.
+    [ExcludeFromCodeCoverage]
+    static async Task RunQuietlyAsync(McpServer server, CancellationToken cancellationToken)
+    {
         try
         {
             await server.RunAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Ctrl+C / host shutdown: exit quietly instead of dumping a stack trace.
+            // Ctrl+C / host shutdown: exit quietly.
         }
-        return 0;
     }
 
     static string ServerVersion

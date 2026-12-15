@@ -153,5 +153,19 @@ public class UtilsAndNestableSequenceTests
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
 
+    [Test]
+    public async Task TryGetPairEnd_WithoutMatchingEnd_ReturnsFalse()
+    {
+        Sequence[] sequences =
+        [
+            new Sequence(0, BrainfuckSequence.Begin, "[".AsMemory()),
+            new Sequence(1, BrainfuckSequence.IncrementCurrent, "+".AsMemory()),
+        ];
+
+        var found = SequenceExtensions.TryGetPairEnd(sequences, out _, out _);
+
+        await Assert.That(found).IsFalse();
+    }
+
     sealed record UnknownNestable : INestableSequence;
 }

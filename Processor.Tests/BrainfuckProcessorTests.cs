@@ -23,8 +23,21 @@ public class BrainfuckProcessorTests
                 source: "++++++[>++++++++<-]++++++++++[>.+<-]",
                 expected: "0123456789"
             );
-            // Note: Interactive input test requires complex event handling setup.
-            // Simplified for now.
+            yield return RunAndOutputStringTest(
+                source: ",>,<.>.",
+                input: "AB",
+                expected: "AB"
+            );
+            yield return RunAndOutputStringTest(
+                source: ",.",
+                input: null,
+                expected: "\0"
+            );
+            yield return RunAndOutputStringTest(
+                source: ",,.",
+                input: "A",
+                expected: "\0"
+            );
             static object?[] RunAndOutputStringTest(string source, string? input = default, string? expected = default)
                 => [source, input, expected];
         }

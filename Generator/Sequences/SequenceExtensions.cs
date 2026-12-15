@@ -60,22 +60,22 @@ static class SequenceExtensions
         for (var i = 0; i < sequences.Length; i++)
         {
             var current = sequences.Span[i];
-            if (current is not { Value: Begin or End }) continue;
             if (current is { Value: Begin })
             {
                 inc++;
-                continue;
             }
-            if (current is { Value: End })
+            else if (current is { Value: End })
             {
                 if (inc > 0)
                 {
                     inc--;
-                    continue;
                 }
-                nest = sequences[..Math.Max(i, 0)];
-                end = current;
-                return true;
+                else
+                {
+                    nest = sequences[..Math.Max(i, 0)];
+                    end = current;
+                    return true;
+                }
             }
         }
         return false;

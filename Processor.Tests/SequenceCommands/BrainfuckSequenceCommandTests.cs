@@ -86,5 +86,34 @@ public class BrainfuckSequenceCommandTests
         Assert.NotNull(command);
         await Assert.That(command.GetType()).IsEqualTo(expected);
     }
+    [Test]
+    public async Task GetIoEventAsyncDefaultTest(CancellationToken CancellationToken)
+    {
+        BrainfuckContext context = new() { Sequences = new[] { Comment }, Stack = [0], };
+        Command command = new CommentCommand(context);
+
+        await Assert.That(command.IsIoCommand).IsFalse();
+        var ioEvent = await command.GetIoEventAsync(CancellationToken);
+        await Assert.That(ioEvent).IsNull();
+    }
+    [Test]
+    public async Task ExecuteAsyncWithIoEventDefaultTest(CancellationToken CancellationToken)
+    {
+        BrainfuckContext context = new() { Sequences = new[] { Comment }, Stack = [0], };
+        Command command = new CommentCommand(context);
+
+        await Assert.That(async () => await command.ExecuteAsync(Esolang.Processor.IOEvent.End(0), CancellationToken))
+            .Throws<NotSupportedException>();
+    }
+    [Test]
+    public async Task CastToContextTest()
+    {
+        BrainfuckContext context = new() { Sequences = new[] { Comment }, Stack = [0], };
+        Command command = new CommentCommand(context);
+
+        BrainfuckContext actual = command;
+
+        await Assert.That(actual).IsEqualTo(context);
+    }
 
 }
