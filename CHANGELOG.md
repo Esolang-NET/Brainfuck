@@ -6,12 +6,15 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-15
+
 ### Added
 
 - Added `dotnet-brainfuck-mcp` (`Esolang.Brainfuck.Interpreter.Mcp`): a Model Context Protocol (MCP) server over stdio exposing a single `brainfuck_run` tool for one-shot Brainfuck execution with step, time, and output limits. Input text is encoded as UTF-8 and fed byte by byte; output is returned as UTF-8 text plus base64 bytes. It ships as a separate Native AOT dotnet tool package with the `McpServer` package type and `.mcp/server.json`, keeping the MCP SDK out of the `dotnet-brainfuck` CLI binary.
 
 ### Changed
 
+- Version aligned to `3.2.0` across the Esolang-NET language repositories (Brainfuck, Piet, and Funge); `3.1.0` was skipped for this repository. The shared Abstractions dependencies remain at `3.0.0`.
 - `dotnet-brainfuck`: enabled `StripSymbols` for Native AOT tool packages, separating native symbols into a `.dbg` file instead of embedding them in the executable, and excluding symbol files from the publish output so they are not shipped in the RID tool packages. This reduces the linux-x64 executable from about 9.9 MB to about 3.7 MB.
 
 ## [3.0.0] - 2026-12-04
@@ -180,7 +183,8 @@ The format is based on Keep a Changelog.
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.0.0...v3.2.0
 [3.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.5...v3.0.0
 [2.0.5]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/Esolang-NET/Brainfuck/compare/v2.0.1...v2.0.4

@@ -3,7 +3,7 @@
   "name": "io.github.esolang-net/brainfuck-mcp",
   "title": "Brainfuck (Esolang-NET)",
   "description": "Run Brainfuck programs from AI agents via a bounded brainfuck_run MCP tool.",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "repository": {
     "url": "https://github.com/Esolang-NET/Brainfuck",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "nuget",
       "registryBaseUrl": "https://api.nuget.org",
       "identifier": "dotnet-brainfuck-mcp",
-      "version": "3.0.0",
+      "version": "3.2.0",
       "transport": {
         "type": "stdio"
       },
