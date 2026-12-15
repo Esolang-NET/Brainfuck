@@ -56,6 +56,7 @@ dotnet add package Esolang.Brainfuck.Generator
 dotnet add package Esolang.Brainfuck.Parser
 dotnet add package Esolang.Brainfuck.Processor
 dotnet tool install -g dotnet-brainfuck
+dotnet tool install -g dotnet-brainfuck-mcp
 ```
 
 ## Choose Package
@@ -66,6 +67,7 @@ dotnet tool install -g dotnet-brainfuck
 | Parse source into sequence tokens | Esolang.Brainfuck.Parser |
 | Execute Brainfuck in-process (Event-based) | Esolang.Brainfuck.Processor |
 | Run Brainfuck from CLI | dotnet-brainfuck |
+| Run Brainfuck from AI agents (MCP) | dotnet-brainfuck-mcp |
 
 ## License
 
@@ -77,6 +79,7 @@ This project is licensed under the MIT License - see the [LICENSE](./LICENSE) fi
 | Project | NuGet | Summary |
 | --- | --- | --- |
 | [dotnet-brainfuck](./Interpreter/README.md) | [![NuGet: dotnet-brainfuck](https://img.shields.io/nuget/v/dotnet-brainfuck?logo=nuget)](https://www.nuget.org/packages/dotnet-brainfuck/) | brainfuck command line utility dotnet-brainfuck command. |
+| [dotnet-brainfuck-mcp](./Interpreter.Mcp/README.md) | [![NuGet: dotnet-brainfuck-mcp](https://img.shields.io/nuget/v/dotnet-brainfuck-mcp?logo=nuget)](https://www.nuget.org/packages/dotnet-brainfuck-mcp/) | brainfuck Model Context Protocol (MCP) server. |
 | [Esolang.Brainfuck.Generator](./Generator/README.md) | [![NuGet: Esolang.Brainfuck.Generator](https://img.shields.io/nuget/v/Esolang.Brainfuck.Generator?logo=nuget)](https://www.nuget.org/packages/Esolang.Brainfuck.Generator/) | brainfuck method generator. |
 | [Esolang.Brainfuck.Parser](./Parser/README.md) | [![NuGet: Esolang.Brainfuck.Parser](https://img.shields.io/nuget/v/Esolang.Brainfuck.Parser?logo=nuget)](https://www.nuget.org/packages/Esolang.Brainfuck.Parser/) | brainfuck source parser. |
 | [Esolang.Brainfuck.Processor](./Processor/README.md) | [![NuGet: Esolang.Brainfuck.Processor](https://img.shields.io/nuget/v/Esolang.Brainfuck.Processor?logo=nuget)](https://www.nuget.org/packages/Esolang.Brainfuck.Processor/) | brainfuck processor. |
@@ -89,6 +92,7 @@ This project is licensed under the MIT License - see the [LICENSE](./LICENSE) fi
 | Esolang.Brainfuck.Parser | netstandard2.0, netstandard2.1, net10.0, net11.0 |
 | Esolang.Brainfuck.Processor | netstandard2.0, netstandard2.1, net10.0, net11.0 |
 | dotnet-brainfuck | net11.0 |
+| dotnet-brainfuck-mcp | net11.0 |
 
 ## Changelog
 
