@@ -1,5 +1,6 @@
 using Esolang.Brainfuck.Processor.SequenceCommands;
 using Esolang.Processor;
+using System.Diagnostics.CodeAnalysis;
 using static Esolang.Processor.IOEvent;
 
 namespace Esolang.Brainfuck.Processor;
@@ -43,7 +44,14 @@ public sealed partial class BrainfuckProcessor : IEventProcessor
             if (command.IsIoCommand)
             {
                 var ioEvent = await command.GetIoEventAsync(cancellationToken);
-                if (ioEvent is not null)
+                // The only I/O commands (Input/Output) always return an
+                // event, so the null branch is unreachable. It is kept for
+                // symmetry with the base GetIoEventAsync contract and
+                // delegated to an excluded helper because
+                // ExcludeFromCodeCoverage is method-scoped; excluding this
+                // whole method would hide the entire event loop.
+                if (ioEvent is null) context = await ExecuteWithoutIoEventAsync(command, cancellationToken);
+                else
                 {
                     yield return ioEvent;
                     var sequencesIndex = context.SequencesIndex;
@@ -55,10 +63,6 @@ public sealed partial class BrainfuckProcessor : IEventProcessor
                     // the same index, e.g. an empty loop's End.)
                     completed = ioEvent is not InputCharEvent
                         || context.SequencesIndex != sequencesIndex;
-                }
-                else
-                {
-                    context = await command.ExecuteAsync(cancellationToken);
                 }
             }
             else
@@ -72,4 +76,9 @@ public sealed partial class BrainfuckProcessor : IEventProcessor
 
         yield return End(0);
     }
+
+    // Unreachable: see the ioEvent null branch in RunAsyncEnumerable.
+    [ExcludeFromCodeCoverage]
+    static ValueTask<BrainfuckContext> ExecuteWithoutIoEventAsync(BrainfuckSequenceCommand command, CancellationToken cancellationToken)
+        => command.ExecuteAsync(cancellationToken);
 }

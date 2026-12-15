@@ -36,6 +36,27 @@ public class InputCommandTests
     }
 
     [Test]
+    public async Task ExecuteTest(CancellationToken CancellationToken)
+    {
+        var command = new Command(default);
+
+        await Assert.That(async () =>
+        {
+            command.Execute(CancellationToken);
+            await Task.CompletedTask;
+        }).Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task ExecuteAsyncWithoutIoEventTest(CancellationToken CancellationToken)
+    {
+        var command = new Command(default);
+
+        await Assert.That(async () => await command.ExecuteAsync(CancellationToken))
+            .Throws<NotSupportedException>();
+    }
+
+    [Test]
     public async Task RequiredInputTest()
     {
         var command = new Command(default);

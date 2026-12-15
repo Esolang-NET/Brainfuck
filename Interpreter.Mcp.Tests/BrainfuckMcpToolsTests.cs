@@ -3,6 +3,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.IO.Pipes;
 using System.Text;
+using System.Threading.Channels;
 
 namespace Esolang.Brainfuck.Interpreter.Mcp.Tests;
 
@@ -141,6 +142,104 @@ public class BrainfuckMcpToolsTests
         var result = await BrainfuckMcpTools.RunAsync(",[.,]", input: new string('あ', 30_000));
 
         await Assert.That(result.Status).IsEqualTo("invalid_request");
+    }
+
+    [Test]
+    public async Task RunAsync_SourceOverLengthLimit_IsInvalidRequest()
+    {
+        var result = await BrainfuckMcpTools.RunAsync(
+            new string('+', BrainfuckMcpTools.MaxSourceLength + 1));
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.Error ?? string.Empty).Contains("source must be at most");
+        await Assert.That(result.Steps).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RunAsync_InputOverLengthLimit_IsInvalidRequest()
+    {
+        // Length alone exceeds the cap, so the cheap length guard rejects it
+        // before UTF-8 encoding (the byte-count guard is covered separately
+        // by the Japanese-input test above).
+        var result = await BrainfuckMcpTools.RunAsync(
+            ",[.,]", input: new string('a', BrainfuckMcpTools.MaxInputBytes + 1));
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.Error ?? string.Empty).Contains("input must be at most");
+        await Assert.That(result.Steps).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RunAsync_CallerCancellation_Rethrows()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        var cancelled = false;
+        try
+        {
+            // timeoutMs at the cap so only the caller's token can cancel;
+            // host cancellation must propagate, not be reported as timeout.
+            await BrainfuckMcpTools.RunAsync(
+                "+",
+                timeoutMs: BrainfuckMcpTools.TimeoutMsCap,
+                cancellationToken: cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+
+        await Assert.That(cancelled).IsTrue();
+    }
+
+    [Test]
+    public async Task RunAsync_TapeOverrun_ReportsRuntimeError()
+    {
+        // Moving the pointer right on every loop iteration eventually
+        // indexes past the end of the tape; that fault must surface as
+        // runtime_error instead of crashing the server. maxSteps/timeoutMs
+        // bound the run if tape growth ever changes.
+        var result = await BrainfuckMcpTools.RunAsync(
+            "+[>+]", maxSteps: 10_000, timeoutMs: 5_000);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).IsNotNull();
+    }
+
+    [Test]
+    public async Task ServerRunAsync_CancelledWhileRunning_ExitsQuietlyWithZero()
+    {
+        // Host cancellation (Ctrl+C / shutdown) must exit quietly with 0,
+        // even when the transport's message channel faults with
+        // OperationCanceledException at the same time.
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        var options = BrainfuckMcpServer.CreateOptions();
+        var transport = new CancellingTransport(cancellation.Token);
+
+        var exitCode = await BrainfuckMcpServer.RunAsync(transport, options, cancellation.Token)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(exitCode).IsEqualTo(0);
+    }
+
+    sealed class CancellingTransport : ITransport
+    {
+        readonly Channel<JsonRpcMessage> channel = Channel.CreateUnbounded<JsonRpcMessage>();
+
+        public CancellingTransport(CancellationToken cancellationToken)
+            => channel.Writer.TryComplete(new OperationCanceledException(cancellationToken));
+
+        public string? SessionId => null;
+
+        public ChannelReader<JsonRpcMessage> MessageReader => channel.Reader;
+
+        public Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => default;
     }
 
     [Test]

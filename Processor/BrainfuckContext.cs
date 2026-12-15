@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -48,6 +49,8 @@ public readonly record struct BrainfuckContext(ReadOnlyMemory<BrainfuckSequence>
         return builder.ToString();
     }
 
+    // Debugger-only display text; evaluated by the debugger, not by tests.
+    [ExcludeFromCodeCoverage]
     string DebuggerDisplay => ToString();
 
     /// <summary>

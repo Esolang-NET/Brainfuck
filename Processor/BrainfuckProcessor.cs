@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using static Esolang.Processor.IOEvent;
 
@@ -78,14 +79,21 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
             {
                 output.Append(outputChar.Output);
             }
-            else if (ioEvent is OutputIntEvent outputInt)
-            {
-                output.Append(outputInt.Output);
-            }
+            // No Brainfuck command emits OutputIntEvent (only InputCharEvent
+            // and OutputCharEvent), so this branch is unreachable. The append
+            // lives in an excluded helper because ExcludeFromCodeCoverage is
+            // method-scoped; excluding this whole method would also hide the
+            // input/output handling above from coverage.
+            else if (ioEvent is OutputIntEvent outputInt) AppendOutputInt(output, outputInt);
         }
 
         return output.Length == 0 ? null : output.ToString();
     }
+
+    // Unreachable: see the OutputIntEvent branch in RunAndOutputStringAsync.
+    [ExcludeFromCodeCoverage]
+    static void AppendOutputInt(StringBuilder output, OutputIntEvent outputInt)
+        => output.Append(outputInt.Output);
 
     bool PrintMembers(StringBuilder builder)
     {

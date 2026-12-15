@@ -22,5 +22,23 @@ public class ParameterOptionsTests
         await Assert.That(options.HasPipeReaderParameter).IsTrue();
         await Assert.That(options.HasTextReaderParameter).IsFalse();
         await Assert.That(options.HasInputStringParameter).IsTrue();
+        await Assert.That(options.HasLoggerParameter).IsFalse();
+    }
+    [Test]
+    public async Task ParameterOptions_HasLoggerParameter_WhenSet()
+    {
+        var options = new ParameterOptions(
+            ParameterSymbols: "",
+            VariableCancellation: null,
+            VariablePipeWriter: null,
+            VariableTextWriter: null,
+            VariablePipeReader: null,
+            VariableTextReader: null,
+            VariableInputString: null,
+            VariableLogger: "logger",
+            IsLoggerFromParameter: true
+        );
+
+        await Assert.That(options.HasLoggerParameter).IsTrue();
     }
 }
