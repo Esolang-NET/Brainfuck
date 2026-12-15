@@ -37,7 +37,7 @@ Console.WriteLine(result);
 
 ## Advanced API
 
-- `RunAsyncEnumerable`: Asynchronous stream of I/O events.
+- `RunAsyncEnumerable`: Asynchronous stream of I/O events. Pass `emitStepEvents: true` (e.g. `RunAsyncEnumerable(emitStepEvents: true, cancellationToken: cancellationToken)`) to also receive an `IOEvent.StepEvent` after each executed instruction (one step is one instruction, following any I/O event that instruction produced); the parameter defaults to `false`, preserving the I/O-only event stream.
 - `RunAndOutputStringAsync`: High-level helper to execute and collect UTF-8 output.
 
 ## See also

@@ -6,6 +6,17 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.0.0-alpha.2] - 2026-12-15
+
+### Added
+
+- `Esolang.Brainfuck.Processor`: added an `emitStepEvents` parameter to `BrainfuckProcessor.RunAsyncEnumerable` (`RunAsyncEnumerable(bool emitStepEvents = false, CancellationToken cancellationToken = default)`, following the `IEventProcessor` interface; the cancellation token moved after it); when enabled, an `IOEvent.StepEvent` is yielded after each executed instruction, following any I/O event that instruction produced. One step is one executed instruction, matching the `steps` count reported by `dotnet-brainfuck-mcp`.
+
+### Changed
+
+- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.0.0-alpha.2`, which adds `IOEvent.StepEvent` and the `emitStepEvents` parameter on `IEventProcessor.RunAsyncEnumerable`.
+- Version aligned to `4.0.0-alpha.2` with the shared Abstractions and Piet prerelease line.
+
 ## [3.2.2] - 2026-12-15
 
 ### Fixed
@@ -195,7 +206,8 @@ The format is based on Keep a Changelog.
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0-alpha.2...HEAD
+[4.0.0-alpha.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0-alpha.2
 [3.2.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.1...v3.2.2
 [3.2.1]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.0.0...v3.2.0

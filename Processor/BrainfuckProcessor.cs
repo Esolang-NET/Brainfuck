@@ -61,7 +61,7 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
         var output = new StringBuilder();
         var inputIndex = 0;
 
-        await foreach (var ioEvent in RunAsyncEnumerable(cancellationToken))
+        await foreach (var ioEvent in RunAsyncEnumerable(cancellationToken: cancellationToken))
         {
             if (ioEvent is InputCharEvent inputCharEvent)
             {
