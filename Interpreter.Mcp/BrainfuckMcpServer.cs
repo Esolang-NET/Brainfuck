@@ -133,7 +133,9 @@ public static class BrainfuckMcpTools
     static BrainfuckRunResult Invalid(string error)
         => new("invalid_request", string.Empty, string.Empty, 0, false, error);
 
-    static async Task<BrainfuckRunResult> RunCore(
+    // Internal so tests can exercise the defensive runtime_error path,
+    // which no valid Brainfuck program can reach through RunAsync.
+    internal static async Task<BrainfuckRunResult> RunCore(
         string source,
         byte[] inputBytes,
         long maxSteps,

@@ -42,6 +42,21 @@ public class BrainfuckMcpToolsTests
     }
 
     [Test]
+    public async Task RunCore_UnexpectedFault_ReportsRuntimeError()
+    {
+        // No valid Brainfuck program faults at runtime, so the
+        // defensive runtime_error path is exercised through the
+        // internal core with a null input buffer, simulating an
+        // unexpected fault instead of crashing the server.
+        var result = await BrainfuckMcpTools.RunCore(
+            ",", null!, maxSteps: 100, timeoutMs: 5_000,
+            maxOutputBytes: 65_536, cancellationToken: default);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).IsNotNull();
+    }
+
+    [Test]
     public async Task RunAsync_EndlessOutput_HitsOutputLimit()
     {
         var result = await BrainfuckMcpTools.RunAsync("+[.+]", maxOutputBytes: 16);
@@ -194,17 +209,17 @@ public class BrainfuckMcpToolsTests
     }
 
     [Test]
-    public async Task RunAsync_TapeOverrun_ReportsRuntimeError()
+    public async Task RunAsync_TapeExtendsRightward_ReportsStepLimit()
     {
-        // Moving the pointer right on every loop iteration eventually
-        // indexes past the end of the tape; that fault must surface as
-        // runtime_error instead of crashing the server. maxSteps/timeoutMs
-        // bound the run if tape growth ever changes.
+        // Moving the pointer right on every loop iteration grows the
+        // tape without bound (regression: growth was keyed off the
+        // instruction index and the run faulted with runtime_error);
+        // the step limit must bound it instead.
         var result = await BrainfuckMcpTools.RunAsync(
             "+[>+]", maxSteps: 10_000, timeoutMs: 5_000);
 
-        await Assert.That(result.Status).IsEqualTo("runtime_error");
-        await Assert.That(result.Error).IsNotNull();
+        await Assert.That(result.Status).IsEqualTo("step_limit");
+        await Assert.That(result.Steps).IsEqualTo(10_000);
     }
 
     [Test]

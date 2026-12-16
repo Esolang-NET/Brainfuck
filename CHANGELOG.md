@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Esolang.Brainfuck.Processor`: fixed tape growth in `IncrementPointerCommand`, which keyed extension of the tape off the instruction index instead of the tape index. Programs that move right more often than the instruction count grows (for example a loop such as `+[>+]`) ran off the end of the tape and faulted; the tape now extends whenever the pointer moves past its current end. Moving left at the first cell remains a no-op, matching the Generator.
+
 ## [4.0.0-alpha.2] - 2026-12-15
 
 ### Added

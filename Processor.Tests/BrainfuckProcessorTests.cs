@@ -56,6 +56,34 @@ public class BrainfuckProcessorTests
     }
 
     [Test]
+    public async Task RunAndOutputStringAsync_TapeExtendsRightward(CancellationToken CancellationToken)
+    {
+        // Regression: tape growth was keyed off the instruction index,
+        // so programs that move right more often than the instruction
+        // count grows (e.g. a loop) ran off the end of the tape.
+        // 13 instructions that walk right 255 cells before outputting.
+        var runner = new BrainfuckProcessor("-[-[>+<-]>]+.");
+        var actual = await runner.RunAndOutputStringAsync(null, CancellationToken);
+        await Assert.That(actual).IsEqualTo("\u0001");
+
+        // A loop that moves right on every iteration must keep
+        // extending the tape instead of running off its end.
+        var sequences = new BrainfuckSequenceEnumerable("+[>+]")
+            .Select(v => v.Sequence).ToArray().AsMemory();
+        var context = new BrainfuckContext(sequences, Stack: [0]);
+        for (var i = 0; i < 300; i++)
+        {
+            var found = SequenceCommands.BrainfuckSequenceCommand.TryGetCommand(context, out var command);
+            await Assert.That(found).IsTrue();
+            context = command.Execute(CancellationToken);
+            await Assert.That(context.StackIndex).IsLessThan(context.Stack.Length);
+        }
+        await Assert.That(context.StackIndex).IsGreaterThan(50);
+        await Assert.That(context.Stack.Length).IsEqualTo(context.StackIndex + 1);
+        await Assert.That(context.Stack.Take(context.StackIndex).All(v => v == 1)).IsTrue();
+    }
+
+    [Test]
     public async Task BrainfuckRunnerTest()
     {
         var runner = new BrainfuckProcessor("]");
