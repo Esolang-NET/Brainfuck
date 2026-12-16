@@ -13,7 +13,10 @@
     Generator.Tests references it (net11.0 only, matching the coverage
     job) and calls the generated methods; the coverage gate then
     measures the generated files of this assembly separately from
-    product code. Unlike a fixed runtime, Brainfuck emission varies
+    product code. Generated locations carry GeneratedCodeAttribute,
+    but the Microsoft collector does not exclude that attribute by
+    default and no coverage settings here exclude it either, so the
+    generated lines remain measured in this probe. Unlike a fixed runtime, Brainfuck emission varies
     per program and signature, so an uncovered generated line points
     at either a missing probe shape or code the generator should not
     have emitted at all.

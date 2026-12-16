@@ -55,6 +55,7 @@ public partial class MethodGenerator
 
         var generatedSourceCode = $$"""
             {{openingDefinitionCode}}
+            {{SPACE}}{{GeneratedCodeAttributeSource}}
             {{SPACE}}{{methodModifier}} {{withAsync}} {{returnTypeSyntax}} {{methodSymbol.Name}}({{status.ParameterOptions.Value.ParameterSymbols}})
             {{SPACE}}{
             {{methodBodyCode}}
@@ -85,6 +86,7 @@ public partial class MethodGenerator
         {{openingDefinitionCode}}
         """);
 
+        sb.Append(SPACE).Append(GeneratedCodeAttributeSource).AppendLine();
         var accessibility = $"{SyntaxFacts.GetText(methodSymbol.DeclaredAccessibility)}{(methodSymbol.IsStatic ? " static" : string.Empty)}";
         var returnType = methodSymbol.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var parameters = string.Join(", ", methodSymbol.Parameters.Select(FormatParameter));
@@ -531,6 +533,7 @@ public partial class MethodGenerator
         if (options is { UseListAsMemory: true })
         {
             builder.AppendLine($$"""
+                {{space}}{{GeneratedCodeAttributeSource}}
                 {{space}}static global::System.Memory<byte> AsMemory(global::System.Collections.Generic.List<byte> self)
                 {{space}}{
                 {{space}}{{SPACE}} return new global::System.Memory<byte>(global::System.Runtime.CompilerServices.Unsafe.As<global::Esolang.Brainfuck.__Generated.ListDummyHelper.ListDummy<byte>>(self).Items).Slice(0, self.Count);
