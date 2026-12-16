@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- `Esolang.Brainfuck.Generator`: generated locations (the generated methods, the `GenerateBrainfuckMethodAttribute` class, and the shared `ListDummyHelper`/`LoggerUtilities` helpers) now carry `[GeneratedCode("Esolang.Brainfuck.Generator", "<version>")]`, with the version read from the generator assembly's informational version at generation time. Coverage tools can now include or exclude the generated code by attribute instead of by file-name pattern; this repository's coverage probe keeps measuring it.
+- CI: coverage reports are now written to the solution-level `TestResults` directory via an absolute `--results-directory` (GUID-named cobertura files, one per test project) instead of per-project `--coverage-output` paths, matching the Abstractions repository.
+
 ### Fixed
 
 - `Esolang.Brainfuck.Generator`: fixed several generated-method shapes found by executing generated code in a coverage probe: `IAsyncEnumerable<byte>` methods with a `CancellationToken` parameter now emit `[EnumeratorCancellation]` (previously CS8425); `int`/`Task<int>`/`ValueTask<int>` methods with a `TextWriter` output parameter and an output command now return `0` (previously CS0161); a generic containing type parameter named `T` no longer collides with the generated `AsMemory` helper; repeated `PipeReader` input commands retain the unread remainder of the last buffer instead of advancing past it (previously the second input could fault with "Reading is already in progress"); input-only `Task<string?>`/`ValueTask<string?>` methods return `null` instead of `""`. The string/TextWriter epilogues were also simplified to drop unreachable branches.
