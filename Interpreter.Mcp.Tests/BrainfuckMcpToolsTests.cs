@@ -120,10 +120,20 @@ public class BrainfuckMcpToolsTests
     public async Task RunAsync_OutputBytesAboveCap_IsClamped()
     {
         // Producing the full 1 MiB cap takes ~5M steps, which can exceed the
+
+
+
         // default 5s timeout on slow (Debug) CI runners; allow the cap.
+
+
+
         var result = await BrainfuckMcpTools.RunAsync(
+
+
             "+[>.+<]",
+
             timeoutMs: BrainfuckMcpTools.TimeoutMsCap,
+
             maxOutputBytes: int.MaxValue);
 
         await Assert.That(result.Status).IsEqualTo("output_limit");
@@ -223,6 +233,353 @@ public class BrainfuckMcpToolsTests
     }
 
     [Test]
+    public async Task StepAsync_PausesAtRequestedStepsWithState()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("++>+.", steps: 2);
+
+        await Assert.That(result.Status).IsEqualTo("paused");
+        await Assert.That(result.Steps).IsEqualTo(2);
+        await Assert.That(result.RequestedSteps).IsEqualTo(2);
+        await Assert.That(result.OutputText).IsEqualTo(string.Empty);
+        await Assert.That(result.InputConsumed).IsEqualTo(0);
+        await Assert.That(result.WaitingForInput).IsNull();
+        await Assert.That(result.Error).IsNull();
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.Tape).IsEquivalentTo([2]);
+        await Assert.That(state.TapeStart).IsEqualTo(0);
+        await Assert.That(state.TapeLength).IsEqualTo(1);
+        await Assert.That(state.Pointer).IsEqualTo(0);
+        await Assert.That(state.Cell).IsEqualTo(2);
+        await Assert.That(state.SequenceIndex).IsEqualTo(2);
+        await Assert.That(state.NextCommand).IsEqualTo(">");
+        await Assert.That(state.LastCommand).IsEqualTo("+");
+    }
+
+    [Test]
+    public async Task StepAsync_ZeroSteps_ObservesInitialState()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+.", steps: 0);
+
+        await Assert.That(result.Status).IsEqualTo("paused");
+        await Assert.That(result.Steps).IsEqualTo(0);
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.Tape).IsEquivalentTo([0]);
+        await Assert.That(state.Cell).IsEqualTo(0);
+        await Assert.That(state.SequenceIndex).IsEqualTo(0);
+        await Assert.That(state.NextCommand).IsEqualTo("+");
+        await Assert.That(state.LastCommand).IsNull();
+    }
+
+    [Test]
+    public async Task StepAsync_CompletesBeforeRequestedSteps()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+.", steps: 100);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Steps).IsEqualTo(2);
+        await Assert.That(result.RequestedSteps).IsEqualTo(100);
+        await Assert.That(result.OutputBase64).IsEqualTo("AQ==");
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.NextCommand).IsNull();
+        await Assert.That(state.LastCommand).IsEqualTo(".");
+        await Assert.That(state.SequenceIndex).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StepAsync_CompletesExactlyAtRequestedSteps()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+.", steps: 2);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Steps).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StepAsync_DefaultSteps_PausesAt1000()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+[]");
+
+        await Assert.That(result.Status).IsEqualTo("paused");
+        await Assert.That(result.Steps).IsEqualTo(BrainfuckMcpTools.DefaultSteps);
+        await Assert.That(result.RequestedSteps).IsEqualTo(BrainfuckMcpTools.DefaultSteps);
+    }
+
+    [Test]
+    public async Task StepAsync_StepsAboveCap_IsClamped()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+.", steps: long.MaxValue);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.RequestedSteps).IsEqualTo(BrainfuckMcpTools.MaxStepsCap);
+    }
+
+    [Test]
+    public async Task StepAsync_WaitsForInputThenAdvancesWithAppendedInput()
+    {
+        // Stateless dialogue: the same call with more input appended
+        // re-executes from the start and gets further.
+        var waiting = await BrainfuckMcpTools.StepAsync(",[.,]", input: "Hi", steps: 100);
+
+        await Assert.That(waiting.Status).IsEqualTo("waiting_input");
+        await Assert.That(waiting.OutputText).IsEqualTo("Hi");
+        await Assert.That(waiting.InputConsumed).IsEqualTo(2);
+        var waitingFor = waiting.WaitingForInput ?? throw new InvalidOperationException("waitingForInput missing");
+        await Assert.That(waitingFor.Kind).IsEqualTo("char");
+        var waitingState = waiting.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(waitingState.NextCommand).IsEqualTo(",");
+        await Assert.That(waiting.Error).IsNull();
+
+        var advanced = await BrainfuckMcpTools.StepAsync(",[.,]", input: "Hi!", steps: 100, inputClosed: true);
+
+        await Assert.That(advanced.Status).IsEqualTo("completed");
+        await Assert.That(advanced.OutputText).IsEqualTo("Hi!");
+        await Assert.That(advanced.InputConsumed).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task StepAsync_InputClosed_ReadsPastEndAsNul()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(",.", steps: 10, inputClosed: true);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.OutputBase64).IsEqualTo("AA==");
+        await Assert.That(result.InputConsumed).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task StepAsync_PausedBeforeInput_DoesNotWait()
+    {
+        // Reaching the requested step count takes precedence over the
+        // pending input instruction.
+        var result = await BrainfuckMcpTools.StepAsync("+.,", steps: 2);
+
+        await Assert.That(result.Status).IsEqualTo("paused");
+        await Assert.That(result.WaitingForInput).IsNull();
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.NextCommand).IsEqualTo(",");
+    }
+
+    [Test]
+    public async Task StepAsync_OutputIsFullPrefixAndLimitKeepsState()
+    {
+        var prefix = await BrainfuckMcpTools.StepAsync("+.+.+.", steps: 4);
+        await Assert.That(prefix.Status).IsEqualTo("paused");
+        await Assert.That(prefix.OutputBase64).IsEqualTo("AQI=");
+
+        var limited = await BrainfuckMcpTools.StepAsync("+.+.", steps: 100, maxOutputBytes: 1);
+        await Assert.That(limited.Status).IsEqualTo("output_limit");
+        await Assert.That(limited.Truncated).IsTrue();
+        await Assert.That(limited.Steps).IsEqualTo(3);
+        await Assert.That(Convert.FromBase64String(limited.OutputBase64).Length).IsEqualTo(1);
+        var state = limited.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.NextCommand).IsEqualTo(".");
+        await Assert.That(state.LastCommand).IsEqualTo("+");
+        await Assert.That(state.Cell).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StepAsync_InfiniteLoop_TimesOutWithState()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(
+            "+[]", steps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 200);
+
+        await Assert.That(result.Status).IsEqualTo("timeout");
+        await Assert.That(result.Steps).IsLessThan(BrainfuckMcpTools.MaxStepsCap);
+        await Assert.That(result.State).IsNotNull();
+        await Assert.That(result.Error).IsNotNull();
+    }
+
+    [Test]
+    public async Task StepCore_UnexpectedFault_ReportsRuntimeError()
+    {
+        var result = await BrainfuckMcpTools.StepCore(
+            ",", null!, requestedSteps: 100, inputClosed: false,
+            timeoutMs: 5_000, maxOutputBytes: 65_536, cancellationToken: default);
+
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).IsNotNull();
+        await Assert.That(result.State).IsNotNull();
+    }
+
+    [Test]
+    public async Task StepAsync_NegativeSteps_IsInvalidRequest()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+", steps: -1);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.RequestedSteps).IsEqualTo(0);
+        await Assert.That(result.State).IsNull();
+    }
+
+    [Test]
+    public async Task StepAsync_NonPositiveTimeout_IsInvalidRequest()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+", timeoutMs: 0);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.RequestedSteps).IsEqualTo(BrainfuckMcpTools.DefaultSteps);
+    }
+
+    [Test]
+    public async Task StepAsync_SourceOverLengthLimit_IsInvalidRequest()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(
+            new string('+', BrainfuckMcpTools.MaxSourceLength + 1), steps: 5);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+        await Assert.That(result.Error ?? string.Empty).Contains("source must be at most");
+        await Assert.That(result.RequestedSteps).IsEqualTo(5);
+        await Assert.That(result.State).IsNull();
+    }
+
+    [Test]
+    public async Task StepAsync_InputOverLimit_IsInvalidRequest()
+    {
+        var byLength = await BrainfuckMcpTools.StepAsync(
+            ",", input: new string('a', BrainfuckMcpTools.MaxInputBytes + 1));
+        await Assert.That(byLength.Status).IsEqualTo("invalid_request");
+        await Assert.That(byLength.Error ?? string.Empty).Contains("input must be at most");
+
+        var byBytes = await BrainfuckMcpTools.StepAsync(
+            ",", input: new string('あ', 30_000));
+        await Assert.That(byBytes.Status).IsEqualTo("invalid_request");
+        await Assert.That(byBytes.Error ?? string.Empty).Contains("input must be at most");
+    }
+
+    [Test]
+    public async Task StepAsync_CallerCancellation_Rethrows()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        var cancelled = false;
+        try
+        {
+            await BrainfuckMcpTools.StepAsync(
+                "+",
+                timeoutMs: BrainfuckMcpTools.TimeoutMsCap,
+                cancellationToken: cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+
+        await Assert.That(cancelled).IsTrue();
+    }
+
+    [Test]
+    public async Task StepAsync_TapeWindow_FollowsPointer()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(
+            new string('>', 40) + "+", steps: 41);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.Pointer).IsEqualTo(40);
+        await Assert.That(state.TapeLength).IsEqualTo(41);
+        await Assert.That(state.TapeStart).IsEqualTo(40 - BrainfuckMcpTools.TapeWindowRadius);
+        await Assert.That(state.Tape.Length).IsEqualTo(BrainfuckMcpTools.TapeWindowRadius + 1);
+        await Assert.That(state.Tape[^1]).IsEqualTo(1);
+        await Assert.That(state.Cell).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(">", ">")]
+    [Arguments("<", "<")]
+    [Arguments("+", "+")]
+    [Arguments("-", "-")]
+    [Arguments(".", ".")]
+    [Arguments("[", "[")]
+    [Arguments("]", "]")]
+    [Arguments("a", "comment")]
+    public async Task StepAsync_LastCommand_NamesEachInstruction(string source, string expected)
+    {
+        var result = await BrainfuckMcpTools.StepAsync(source, steps: 1);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.LastCommand).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task StepAsync_InputCommand_IsNamedAndConsumesByte()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(",", input: "A", steps: 1);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.InputConsumed).IsEqualTo(1);
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.LastCommand).IsEqualTo(",");
+        await Assert.That(state.Cell).IsEqualTo('A');
+    }
+
+    [Test]
+    public async Task StepAsync_TapeWindow_ClipsBothSides()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(
+            new string('>', 80) + new string('<', 40), steps: 120);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.Pointer).IsEqualTo(40);
+        await Assert.That(state.TapeLength).IsEqualTo(81);
+        await Assert.That(state.TapeStart).IsEqualTo(40 - BrainfuckMcpTools.TapeWindowRadius);
+        await Assert.That(state.Tape.Length).IsEqualTo(BrainfuckMcpTools.TapeWindowRadius * 2 + 1);
+    }
+
+    [Test]
+    public async Task StepAsync_EmptySource_CompletesImmediately()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(string.Empty, steps: 10);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.Steps).IsEqualTo(0);
+        var state = result.State ?? throw new InvalidOperationException("state missing");
+        await Assert.That(state.NextCommand).IsNull();
+        await Assert.That(state.LastCommand).IsNull();
+    }
+
+    [Test]
+    public async Task StepAsync_ZeroStepsBeforeInput_Pauses()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(",", steps: 0);
+
+        await Assert.That(result.Status).IsEqualTo("paused");
+        await Assert.That(result.WaitingForInput).IsNull();
+    }
+
+    [Test]
+    public async Task StepAsync_InputClosedAfterConsuming_ReadsNul()
+    {
+        var result = await BrainfuckMcpTools.StepAsync(
+            ",,.", input: "A", steps: 10, inputClosed: true);
+
+        await Assert.That(result.Status).IsEqualTo("completed");
+        await Assert.That(result.InputConsumed).IsEqualTo(1);
+        await Assert.That(result.OutputBase64).IsEqualTo("AA==");
+    }
+
+    [Test]
+    public async Task StepAsync_NonPositiveOutputLimit_IsInvalidRequest()
+    {
+        var result = await BrainfuckMcpTools.StepAsync("+", maxOutputBytes: 0);
+
+        await Assert.That(result.Status).IsEqualTo("invalid_request");
+    }
+
+    [Test]
+    public async Task CaptureState_DefaultContext_IsEmpty()
+    {
+        var state = BrainfuckMcpTools.CaptureState(default, lastCommand: null);
+
+        await Assert.That(state.Tape.Length).IsEqualTo(0);
+        await Assert.That(state.TapeLength).IsEqualTo(0);
+        await Assert.That(state.Cell).IsEqualTo(0);
+        await Assert.That(state.NextCommand).IsNull();
+    }
+
+    [Test]
     public async Task ServerRunAsync_CancelledWhileRunning_ExitsQuietlyWithZero()
     {
         // Host cancellation (Ctrl+C / shutdown) must exit quietly with 0,
@@ -279,13 +636,19 @@ public class BrainfuckMcpToolsTests
             await Assert.That(client.ServerInfo?.Version).DoesNotEndWith(".0.0.0");
 
             var tools = await client.ListToolsAsync(cancellationToken: cancellation.Token);
-            await Assert.That(tools.Count).IsEqualTo(1);
+            await Assert.That(tools.Count).IsEqualTo(2);
             await Assert.That(tools[0].Name).IsEqualTo("brainfuck_run");
+            await Assert.That(tools[1].Name).IsEqualTo("brainfuck_step");
 
             var outputSchema = tools[0].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(outputSchema).Contains("completed");
             await Assert.That(outputSchema).Contains("output_limit");
             await Assert.That(outputSchema).Contains("base64");
+
+            var stepSchema = tools[1].ReturnJsonSchema?.GetRawText() ?? string.Empty;
+            await Assert.That(stepSchema).Contains("paused");
+            await Assert.That(stepSchema).Contains("waiting_input");
+            await Assert.That(stepSchema).Contains("tape");
 
             var callResult = await client.CallToolAsync(
                 "brainfuck_run",
@@ -295,6 +658,41 @@ public class BrainfuckMcpToolsTests
                 ?? throw new InvalidOperationException("structuredContent missing");
             await Assert.That(structured.GetProperty("status").GetString()).IsEqualTo("completed");
             await Assert.That(structured.GetProperty("outputText").GetString()).IsEqualTo("やあ");
+
+            var stepResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["source"] = ",[.,]",
+                    ["input"] = "や",
+                    ["steps"] = 100,
+                },
+                cancellationToken: cancellation.Token);
+            var stepStructured = stepResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(stepStructured.GetProperty("status").GetString()).IsEqualTo("waiting_input");
+            await Assert.That(stepStructured.GetProperty("outputText").GetString()).IsEqualTo("や");
+            await Assert.That(stepStructured.GetProperty("inputConsumed").GetInt64()).IsEqualTo(3);
+            await Assert.That(stepStructured.GetProperty("waitingForInput").GetProperty("kind").GetString())
+                .IsEqualTo("char");
+            var stepState = stepStructured.GetProperty("state");
+            await Assert.That(stepState.GetProperty("nextCommand").GetString()).IsEqualTo(",");
+            await Assert.That(stepState.GetProperty("tape").GetArrayLength()).IsEqualTo(1);
+
+            var closedResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["source"] = ",[.,]",
+                    ["input"] = "や",
+                    ["steps"] = 100,
+                    ["inputClosed"] = true,
+                },
+                cancellationToken: cancellation.Token);
+            var closedStructured = closedResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(closedStructured.GetProperty("status").GetString()).IsEqualTo("completed");
+            await Assert.That(closedStructured.GetProperty("outputText").GetString()).IsEqualTo("や");
         }
         finally
         {
