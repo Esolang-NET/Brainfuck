@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `dotnet-brainfuck-mcp`: added a `brainfuck_step` tool for debugging. It statelessly re-executes the program from the start up to a requested total step count (`steps`, default 1,000, capped at 100,000,000; `0` observes the initial state) and returns the machine state at that point (tape window of radius 32 around the pointer, pointer, cell, sequence index, next and last instruction) together with the full output from the start and the consumed input byte count. Exhausting the supplied input stops before the input instruction with status `waiting_input` (append input and call again to continue); passing `inputClosed: true` declares the input complete and reads past the end yield NUL as in `brainfuck_run`. This is the prototype for the shared `*_step` shape across the Esolang-NET MCP servers.
+
 ### Changed
 
 - `Esolang.Brainfuck.Generator`: generated locations (the generated methods, the `GenerateBrainfuckMethodAttribute` class, and the shared `ListDummyHelper`/`LoggerUtilities` helpers) now carry `[GeneratedCode("Esolang.Brainfuck.Generator", "<version>")]`, with the version read from the generator assembly's informational version at generation time. Coverage tools can now include or exclude the generated code by attribute instead of by file-name pattern; this repository's coverage probe keeps measuring it.
