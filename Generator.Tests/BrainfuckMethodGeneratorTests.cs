@@ -411,6 +411,30 @@ public class MethodGeneratorTests
                 "1_S+.",
                 "System.Threading.Tasks.ValueTask<int>",
                 "System.IO.Pipelines.PipeWriter output");
+            // Exit-code returns with TextWriter output still need a
+            // return statement after the writer block.
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_T+.",
+                "int",
+                "System.IO.TextWriter output");
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_U+.",
+                "System.Threading.Tasks.Task<int>",
+                "System.IO.TextWriter output");
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_V+.",
+                "System.Threading.Tasks.ValueTask<int>",
+                "System.IO.TextWriter output");
+            // Async-iterator CancellationToken needs
+            // EnumeratorCancellation on the implementation.
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_W+.",
+                "System.Collections.Generic.IAsyncEnumerable<byte>",
+                "System.Threading.CancellationToken cancellationToken = default");
+            yield return ReturnTypeAndParameterPatternsTest(
+                "1_X+.",
+                "System.Collections.Generic.IAsyncEnumerable<byte>",
+                "[System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default");
             static object?[] ReturnTypeAndParameterPatternsTest(string source, string returnType, string parameters = "", string options = "")
                 => [source, returnType, parameters, options];
         }

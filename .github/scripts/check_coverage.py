@@ -8,7 +8,12 @@ projects), so the gate is evaluated on the line-level union of all
 reports rather than per project.
 
 Generated sources (*.g.cs / *.generated.cs, anything under obj/) are
-excluded. An empty union, or a required assembly missing from every
+excluded from the product totals. The one exception is an assembly
+named with --generated-assembly (the generator coverage probe, whose
+whole point is the emitted runtime compiled into it): its generated
+sources are measured separately, as a union over physical source
+lines, against --min-generated-line. An empty union, or a required
+assembly missing from every
 report, is a failure: that is what a broken coverage setup (for
 example PDB source paths rewritten by PathMap) looks like, and it
 must not pass as a vacuous 100%.
@@ -45,7 +50,25 @@ def main():
     parser.add_argument("--require-assembly", action="append", default=[],
                         metavar="NAME",
                         help="assembly that must appear in the merged reports")
+    parser.add_argument("--generated-assembly", action="append", default=[],
+                        metavar="NAME",
+                        help="assembly whose generated sources are measured "
+                             "separately (coverage probe)")
+    parser.add_argument("--min-generated-line", type=float, default=0.0,
+                        help="minimum generated-source line coverage percent "
+                             "for --generated-assembly (default: 0)")
+    parser.add_argument("--min-generated-lines", type=int, default=0,
+                        help="minimum generated-source line count for "
+                             "--generated-assembly; guards against a "
+                             "runtime silently disappearing from the probe")
+    parser.add_argument("--summary-markdown", metavar="PATH",
+                        help="also write a Markdown coverage table to PATH "
+                             "(for $GITHUB_STEP_SUMMARY / PR comments); "
+                             "written even when a threshold fails")
     args = parser.parse_args()
+    if bool(args.generated_assembly) != (args.min_generated_line > 0):
+        parser.error("--generated-assembly and --min-generated-line "
+                     "must be given together")
 
     # (assembly, class, filename, line) -> [hits, branch_covered, branch_total]
     # Class name is part of the key so compiler-generated classes
@@ -53,6 +76,10 @@ def main():
     # method are not masked by the enclosing method's hits.
     lines = {}
     excluded = set()
+    # (assembly, filename, line) -> hits, for --generated-assembly only.
+    # Physical lines, not per-class: state machines duplicate the same
+    # source lines under several class names.
+    generated_lines = {}
     for path in args.reports:
         try:
             root = ET.parse(path).getroot()
@@ -60,6 +87,7 @@ def main():
             print(f"error: cannot read coverage report {path}: {error}",
                   file=sys.stderr)
             return 1
+        report_lines = 0
         for package in root.iter("package"):
             assembly = package.get("name")
             for cls in package.iter("class"):
@@ -68,8 +96,19 @@ def main():
                     print(f"error: class without filename in {path}",
                           file=sys.stderr)
                     return 1
+                if assembly in args.generated_assembly and not is_generated(filename):
+                    continue
                 if is_generated(filename):
-                    excluded.add(filename)
+                    if assembly not in args.generated_assembly:
+                        excluded.add(filename)
+                        continue
+                    class_lines = cls.find("lines")
+                    if class_lines is None:
+                        continue
+                    for line in class_lines.iter("line"):
+                        key = (assembly, filename, int(line.get("number")))
+                        generated_lines[key] = max(
+                            generated_lines.get(key, 0), int(line.get("hits")))
                     continue
                 class_lines = cls.find("lines")
                 if class_lines is None:
@@ -92,7 +131,8 @@ def main():
                             print(f"error: unparsable condition-coverage "
                                   f"{condition!r} in {path}", file=sys.stderr)
                             return 1
-                    key = (assembly, cls.get("name"), filename, int(line.get("number")))
+                    report_lines += 1
+                    key = (assembly, cls.get("name") or "", filename, int(line.get("number")))
                     existing = lines.get(key)
                     if existing is None:
                         lines[key] = [hits, branch_covered, branch_total]
@@ -100,6 +140,12 @@ def main():
                         existing[0] = max(existing[0], hits)
                         existing[1] = max(existing[1], branch_covered)
                         existing[2] = max(existing[2], branch_total)
+
+        if report_lines == 0:
+            print(f"error: coverage report {path} contains no product lines; "
+                  "coverage collection is broken for that test project",
+                  file=sys.stderr)
+            return 1
 
     for filename in sorted(excluded):
         print(f"excluded generated source: {filename}")
@@ -135,6 +181,7 @@ def main():
     print(f"TOTAL: line {total[0]}/{total[1]} = {line_pct:.2f}%  "
           f"branch {total[2]}/{total[3]} = {branch_pct:.2f}%")
 
+    generated_stats = []  # (assembly, covered, total)
     failed = False
     for assembly in args.require_assembly:
         if assembly not in per_assembly:
@@ -156,6 +203,33 @@ def main():
         failed = True
     for (assembly, filename), numbers in sorted(uncovered.items()):
         print(f"uncovered {assembly} {filename}: {numbers}")
+    for assembly in args.generated_assembly:
+        stats = [hits for (name, _filename, _number), hits
+                 in generated_lines.items() if name == assembly]
+        if not stats:
+            print(f"error: generated assembly missing from coverage: "
+                  f"{assembly}", file=sys.stderr)
+            failed = True
+            continue
+        if len(stats) < args.min_generated_lines:
+            print(f"error: generated assembly {assembly} has only "
+                  f"{len(stats)} generated lines, below "
+                  f"{args.min_generated_lines}; a runtime may have "
+                  f"stopped being emitted", file=sys.stderr)
+            failed = True
+        uncovered_generated = sorted(
+            number for (name, _filename, number), hits
+            in generated_lines.items() if name == assembly and hits == 0)
+        print(f"uncovered generated {assembly}: {uncovered_generated}")
+        covered = sum(1 for hits in stats if hits > 0)
+        generated_stats.append((assembly, covered, len(stats)))
+        generated_pct = 100.0 * covered / len(stats)
+        print(f"{assembly} (generated): line {covered}/{len(stats)} = "
+              f"{generated_pct:.2f}%")
+        if generated_pct < args.min_generated_line:
+            print(f"error: generated line coverage {generated_pct:.2f}% "
+                  f"is below {args.min_generated_line}%", file=sys.stderr)
+            failed = True
     if line_pct < args.min_line:
         print(f"error: line coverage {line_pct:.2f}% is below {args.min_line}%",
               file=sys.stderr)
@@ -164,6 +238,46 @@ def main():
         print(f"error: branch coverage {branch_pct:.2f}% is below {args.min_branch}%",
               file=sys.stderr)
         failed = True
+    if args.summary_markdown:
+        def cell(text):
+            return str(text).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+        rows = []
+        for assembly, stats in sorted(per_assembly.items()):
+            a_line = 100.0 * stats[0] / stats[1]
+            a_branch = 100.0 * stats[2] / stats[3] if stats[3] else 100.0
+            rows.append(
+                f"| {cell(assembly)} | {stats[0]}/{stats[1]} ({a_line:.2f}%) "
+                f"| {stats[2]}/{stats[3]} ({a_branch:.2f}%) |")
+        rows.append(
+            f"| **TOTAL (product)** | **{total[0]}/{total[1]} "
+            f"({line_pct:.2f}%)** | **{total[2]}/{total[3]} "
+            f"({branch_pct:.2f}%)** |")
+        for assembly, covered, count in generated_stats:
+            pct = 100.0 * covered / count if count else 0.0
+            rows.append(
+                f"| {cell(assembly)} (generated) | {covered}/{count} "
+                f"({pct:.2f}%) | - |")
+        table = "\n".join([
+            "## Coverage",
+            "",
+            "| Assembly | Line | Branch |",
+            "| --- | ---: | ---: |",
+            *rows,
+            "",
+            f"Thresholds: product line >= {args.min_line:g}%, "
+            f"branch >= {args.min_branch:g}%"
+            + (f", generated line >= {args.min_generated_line:g}%"
+               if args.generated_assembly else "")
+            + ".",
+            "",
+        ])
+        try:
+            with open(args.summary_markdown, "w", encoding="utf-8") as fh:
+                fh.write(table)
+        except OSError as error:
+            print(f"error: cannot write summary {args.summary_markdown}: "
+                  f"{error}", file=sys.stderr)
+            failed = True
     return 1 if failed else 0
 
 
