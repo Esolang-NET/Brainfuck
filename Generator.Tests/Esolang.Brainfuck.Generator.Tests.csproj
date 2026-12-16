@@ -22,4 +22,11 @@
     <ProjectReference Include="..\Generator\Esolang.Brainfuck.Generator.csproj" />
   </ItemGroup>
 
+  <!-- Generated-code coverage probe: net11.0 only, matching the CI
+       coverage job. The probe assembly contains the emitted method
+       bodies compiled with a PDB so the collector can measure them. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <ProjectReference Include="..\Generator.CoverageProbe\Esolang.Brainfuck.Generator.CoverageProbe.csproj" />
+  </ItemGroup>
+
 </Project>
