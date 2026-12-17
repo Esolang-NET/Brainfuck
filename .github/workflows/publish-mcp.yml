@@ -6,7 +6,7 @@
 # packages on NuGet.org; the wait step below absorbs indexing lag.
 #
 # Authentication is GitHub Actions OIDC (no stored secret), which is the
-# path that can publish under the io.github.esolang-net/* organization
+# path that can publish under the io.github.Esolang-NET/* organization
 # namespace. The interactive `mcp-publisher login github` device flow
 # cannot grant an organization namespace.
 name: Publish to MCP Registry

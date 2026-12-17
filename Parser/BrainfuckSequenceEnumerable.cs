@@ -24,7 +24,7 @@ public sealed partial record BrainfuckSequenceEnumerable(ReadOnlyMemory<char> So
     /// <summary>
     /// brainfuck source to sequence parser.
     /// </summary>
-    /// <param name="source"></param>
+    /// <param name="source">The Brainfuck source code to parse.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     public BrainfuckSequenceEnumerable(string source, CancellationToken cancellationToken = default)
         : this(source.AsMemory(), (IBrainfuckOptions?)null, cancellationToken) { }
@@ -32,8 +32,8 @@ public sealed partial record BrainfuckSequenceEnumerable(ReadOnlyMemory<char> So
     /// <summary>
     /// brainfuck source to sequence parser.
     /// </summary>
-    /// <param name="source"></param>
-    /// <param name="options"></param>
+    /// <param name="source">The Brainfuck source code to parse.</param>
+    /// <param name="options">The syntax options; <see langword="null"/> uses the default Brainfuck syntax.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     public BrainfuckSequenceEnumerable(string source, BrainfuckOptions? options, CancellationToken cancellationToken = default)
         : this(source.AsMemory(), (IBrainfuckOptions?)options, cancellationToken) { }
@@ -41,8 +41,8 @@ public sealed partial record BrainfuckSequenceEnumerable(ReadOnlyMemory<char> So
     /// <summary>
     /// brainfuck source to sequence parser.
     /// </summary>
-    /// <param name="source"></param>
-    /// <param name="options"></param>
+    /// <param name="source">The Brainfuck source code to parse.</param>
+    /// <param name="options">The syntax options; <see langword="null"/> uses the default Brainfuck syntax.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     public BrainfuckSequenceEnumerable(string source, IBrainfuckOptions? options, CancellationToken cancellationToken = default)
         : this(source.AsMemory(), options, cancellationToken) { }
@@ -50,8 +50,8 @@ public sealed partial record BrainfuckSequenceEnumerable(ReadOnlyMemory<char> So
     /// <summary>
     /// brainfuck source to sequence parser.
     /// </summary>
-    /// <param name="source"></param>
-    /// <param name="options"></param>
+    /// <param name="source">The Brainfuck source code to parse.</param>
+    /// <param name="options">The syntax options; <see langword="null"/> uses the default Brainfuck syntax.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     public BrainfuckSequenceEnumerable(ReadOnlyMemory<char> source, IBrainfuckOptions? options = null, CancellationToken cancellationToken = default)
         : this(source, options switch

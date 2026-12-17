@@ -2,16 +2,19 @@
 
 Brainfuck .NET tool.
 
+> **Note:** This README describes 4.0.0. The `step` execution and state-token
+> features below are new in 4.0.0 and are not available in 3.2.2.
+
 ## Install
 
 ```bash
-dotnet tool install -g dotnet-brainfuck --prerelease
+dotnet tool install -g dotnet-brainfuck
 ```
 
 ## Update
 
 ```bash
-dotnet tool update -g dotnet-brainfuck --prerelease
+dotnet tool update -g dotnet-brainfuck
 ```
 
 ## Usage
@@ -138,7 +141,7 @@ its historical exit codes.
 | --- | --- | --- |
 | `--syntax-no-use-default-value` | `-snd` | Disable default Brainfuck syntax assignment. |
 | `--syntax-increment-pointer` | `-sip` | Configure token for pointer increment. |
-| `--syntax-dencrement-pointer` | `-sdp` | Configure token for pointer decrement. |
+| `--syntax-decrement-pointer` | `-sdp` | Configure token for pointer decrement. (The historical misspelling `--syntax-dencrement-pointer` is kept as an alias.) |
 | `--syntax-increment-current` | `-sic` | Configure token for current cell increment. |
 | `--syntax-decrement-current` | `-sdc` | Configure token for current cell decrement. |
 | `--syntax-output` | `-so` | Configure output token. |
@@ -149,7 +152,7 @@ its historical exit codes.
 ## Example with Custom Syntax
 
 ```bash
-dotnet-brainfuck --syntax-increment-pointer R --syntax-dencrement-pointer L "RRLL"
+dotnet-brainfuck --syntax-increment-pointer R --syntax-decrement-pointer L "RRLL"
 dotnet-brainfuck parse --syntax-increment-current A --syntax-decrement-current B "AABB"
 dotnet-brainfuck step AAB --syntax-increment-current A --syntax-output B --steps 2
 ```

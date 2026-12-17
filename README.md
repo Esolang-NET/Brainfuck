@@ -2,12 +2,16 @@
 
 [![.NET](https://github.com/Esolang-NET/Brainfuck/actions/workflows/dotnet.yml/badge.svg)](https://github.com/Esolang-NET/Brainfuck/actions/workflows/dotnet.yml)
 
+> **Note:** This README describes 4.0.0. The step-execution and state-token
+> features below are new in 4.0.0 and are not available in 3.2.2.
+
 ## Quick Start (Generator)
 
 Write Brainfuck once, call it as a C# method.
 
 ```cs
 using Esolang.Brainfuck;
+using System;
 
 Console.WriteLine(Program.SampleMethod1());
 
@@ -34,9 +38,9 @@ For detailed Generator signatures and patterns, see:
 
 ### Generator Signatures
 
-| Attribute Argument | `partial` Method Parameters (Input) | `partial` Method Return Types (Output) |
+| Attribute Argument | `partial` Method Parameters | `partial` Method Return Types |
 | :--- | :--- | :--- |
-| `string` (Source) | `TextReader?`, `PipeReader?`, `byte[]?` | `void`, `string`, `string?`, `int`, `Task`, `ValueTask`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
+| `string` (Source) | Input: `string`, `TextReader`, `PipeReader`; Output: `TextWriter`, `PipeWriter`; Other: `CancellationToken`, `ILogger` / `ILogger<T>` | `void`, `int`, `string`, `string?`, `Task`, `Task<int>`, `Task<string>`, `Task<string?>`, `ValueTask`, `ValueTask<int>`, `ValueTask<string>`, `ValueTask<string?>`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
 
 For runnable examples, see:
 
@@ -53,6 +57,29 @@ in the Generator README. For bounded, observable, resumable execution of a
 runtime-supplied program, use the Processor, `dotnet-brainfuck step`, or the
 MCP server instead.
 
+## CLI and MCP: Step Execution and State Tokens
+
+Programs supplied at runtime can be executed with bounds and resumed from
+an opaque state token, through either host:
+
+- **MCP** (`dotnet-brainfuck-mcp`): the `brainfuck_run` tool runs a program
+  to completion or to a step/time/output limit, and `brainfuck_step`
+  executes up to a step count and returns the machine state (tape window,
+  pointer, next/last instruction) for debugging. Continuable results carry
+  a `stateToken` that resumes execution in either tool. See the
+  [MCP README](./Interpreter.Mcp/README.md).
+- **CLI** (`dotnet-brainfuck`): the `step` subcommand is the CLI counterpart
+  of `brainfuck_step` (same semantics and, with `--json`, the same result
+  shape), and bounded root execution (`--state` / `--max-steps`) mirrors
+  `brainfuck_run`. See the [CLI README](./Interpreter/README.md).
+
+State tokens are interchangeable between the CLI and the MCP server, with
+one exception: custom-syntax tokens issued by the CLI resume only in the
+CLI, because the MCP tools are default-syntax only. The Processor exposes
+the same machinery in-process (`emitStepEvents` step events and the
+`BrainfuckStateToken` API); see the
+[Processor README](./Processor/README.md).
+
 ## Implementation Status
 
 | Area | Status |
@@ -62,6 +89,8 @@ MCP server instead.
 | Event-based I/O | ✅ |
 | `TextReader` / `PipeReader` input (Adapter) | ✅ |
 | `TextWriter` / `PipeWriter` output (Adapter) | ✅ |
+| Bounded step execution + state tokens (CLI / MCP / Processor) | ✅ |
+| MCP server (`brainfuck_run` / `brainfuck_step`) | ✅ |
 
 ## Install
 
@@ -80,8 +109,8 @@ dotnet tool install -g dotnet-brainfuck-mcp
 | Generate C# methods from Brainfuck at compile time | Esolang.Brainfuck.Generator |
 | Parse source into sequence tokens | Esolang.Brainfuck.Parser |
 | Execute Brainfuck in-process (Event-based) | Esolang.Brainfuck.Processor |
-| Run Brainfuck from CLI | dotnet-brainfuck |
-| Run Brainfuck from AI agents (MCP) | dotnet-brainfuck-mcp |
+| Run Brainfuck from CLI (including `step` debugging and state-token resume) | dotnet-brainfuck |
+| Run Brainfuck from AI agents (MCP `brainfuck_run` / `brainfuck_step`) | dotnet-brainfuck-mcp |
 
 ## License
 

@@ -9,15 +9,15 @@ public class BrainfuckOptionBinder
     /// <summary>
     /// brainfuck global options
     /// </summary>
-    /// <param name="noUseDefaultValue"></param>
-    /// <param name="incrementPointer"></param>
-    /// <param name="decrementPointer"></param>
-    /// <param name="incrementCurrent"></param>
-    /// <param name="decrementCurrent"></param>
-    /// <param name="output"></param>
-    /// <param name="input"></param>
-    /// <param name="begin"></param>
-    /// <param name="end"></param>
+    /// <param name="noUseDefaultValue">The option that disables the default Brainfuck syntax assignment.</param>
+    /// <param name="incrementPointer">The option configuring the pointer-increment token.</param>
+    /// <param name="decrementPointer">The option configuring the pointer-decrement token.</param>
+    /// <param name="incrementCurrent">The option configuring the current-cell increment token.</param>
+    /// <param name="decrementCurrent">The option configuring the current-cell decrement token.</param>
+    /// <param name="output">The option configuring the output token.</param>
+    /// <param name="input">The option configuring the input token.</param>
+    /// <param name="begin">The option configuring the loop-begin token.</param>
+    /// <param name="end">The option configuring the loop-end token.</param>
     public BrainfuckOptionBinder(
         Option<bool> noUseDefaultValue,
         Option<string?> incrementPointer,
@@ -30,17 +30,17 @@ public class BrainfuckOptionBinder
         Option<string?> end)
         => (NoUseDefaultValue, IncrementPointer, DecrementPointer, IncrementCurrent, DecrementCurrent, Output, Input, Begin, End) = (noUseDefaultValue, incrementPointer, decrementPointer, incrementCurrent, decrementCurrent, output, input, begin, end);
     /// <summary>
-    /// deconstract brainfuck global options
+    /// Deconstructs the brainfuck global options.
     /// </summary>
-    /// <param name="noUseDefaultValue"></param>
-    /// <param name="incrementPointer"></param>
-    /// <param name="decrementPointer"></param>
-    /// <param name="incrementCurrent"></param>
-    /// <param name="decrementCurrent"></param>
-    /// <param name="output"></param>
-    /// <param name="input"></param>
-    /// <param name="begin"></param>
-    /// <param name="end"></param>
+    /// <param name="noUseDefaultValue">The option that disables the default Brainfuck syntax assignment.</param>
+    /// <param name="incrementPointer">The option configuring the pointer-increment token.</param>
+    /// <param name="decrementPointer">The option configuring the pointer-decrement token.</param>
+    /// <param name="incrementCurrent">The option configuring the current-cell increment token.</param>
+    /// <param name="decrementCurrent">The option configuring the current-cell decrement token.</param>
+    /// <param name="output">The option configuring the output token.</param>
+    /// <param name="input">The option configuring the input token.</param>
+    /// <param name="begin">The option configuring the loop-begin token.</param>
+    /// <param name="end">The option configuring the loop-end token.</param>
     public void Deconstruct(
         out Option<bool> noUseDefaultValue,
         out Option<string?> incrementPointer,
@@ -55,14 +55,14 @@ public class BrainfuckOptionBinder
     /// <summary>
     /// internal brainfuck options model
     /// </summary>
-    /// <param name="IncrementPointer"></param>
-    /// <param name="DecrementPointer"></param>
-    /// <param name="IncrementCurrent"></param>
-    /// <param name="DecrementCurrent"></param>
-    /// <param name="Output"></param>
-    /// <param name="Input"></param>
-    /// <param name="Begin"></param>
-    /// <param name="End"></param>
+    /// <param name="IncrementPointer">Increment the data pointer by one (to point to the next cell to the right).</param>
+    /// <param name="DecrementPointer">Decrement the data pointer by one (to point to the next cell to the left).</param>
+    /// <param name="IncrementCurrent">Increment the byte at the data pointer by one.</param>
+    /// <param name="DecrementCurrent">Decrement the byte at the data pointer by one.</param>
+    /// <param name="Output">Output the byte at the data pointer.</param>
+    /// <param name="Input">Accept one byte of input, storing its value in the byte at the data pointer.</param>
+    /// <param name="Begin">If the byte at the data pointer is zero, then instead of moving the instruction pointer forward to the next command, jump it forward to the command after the matching ] command.</param>
+    /// <param name="End">If the byte at the data pointer is nonzero, then instead of moving the instruction pointer forward to the next command, jump it back to the command after the matching [ command.</param>
     record BrainfuckOptions(string IncrementPointer, string DecrementPointer, string IncrementCurrent, string DecrementCurrent, string Output, string Input, string Begin, string End) : IBrainfuckOptions;
     /// <summary>
     /// no use default value.

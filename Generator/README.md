@@ -14,6 +14,7 @@ Use `GenerateBrainfuckMethodAttribute` on a `partial` method.
 
 ```cs
 using Esolang.Brainfuck;
+using System;
 
 Console.WriteLine(Program.SampleMethod1());
 
@@ -45,10 +46,10 @@ shape is used by the runnable sample in
 | --- | --- |
 | Input parameter | `string`, `System.IO.Pipelines.PipeReader`, `System.IO.TextReader` |
 | Output parameter | `System.IO.Pipelines.PipeWriter`, `System.IO.TextWriter` |
-| Return type | `void`, `int`, `System.Threading.Tasks.Task<int>`, `System.Threading.Tasks.ValueTask<int>`, `string?`, `string`,  `System.Threading.Tasks.Task<string?>`, `System.Threading.Tasks.Task<string>`, `System.Threading.Tasks.ValueTask<string?>`, `System.Threading.Tasks.ValueTask<string>`, `System.Collections.Generic.IEnumerable<byte>`, `System.Collections.Generic.IAsyncEnumerable<byte>` |
-| Other parameter | `System.Threading.CancellationToken` |
+| Return type | `void`, `int`, `string`, `string?`, `System.Threading.Tasks.Task`, `System.Threading.Tasks.Task<int>`, `System.Threading.Tasks.Task<string>`, `System.Threading.Tasks.Task<string?>`, `System.Threading.Tasks.ValueTask`, `System.Threading.Tasks.ValueTask<int>`, `System.Threading.Tasks.ValueTask<string>`, `System.Threading.Tasks.ValueTask<string?>`, `System.Collections.Generic.IEnumerable<byte>`, `System.Collections.Generic.IAsyncEnumerable<byte>` |
+| Other parameter | `System.Threading.CancellationToken`, `Microsoft.Extensions.Logging.ILogger`, `Microsoft.Extensions.Logging.ILogger<T>` |
 
-Output-related signatures are allowed even when the source does not contain `.`. In that case string returns produce `null`, byte-sequence returns complete without values, and output parameters (`PipeWriter`/`TextWriter`) are simply left unused.
+Output-related signatures are allowed even when the source does not contain `.`. In that case nullable string returns (`string?` / `Task<string?>` / `ValueTask<string?>`) produce `null`, non-nullable string returns (`string` / `Task<string>` / `ValueTask<string>`) produce the empty string, byte-sequence returns complete without values, and output parameters (`PipeWriter`/`TextWriter`) are simply left unused.
 
 Exit-code signatures (`int` / `Task<int>` / `ValueTask<int>`) are also supported and currently return `0` for normal Brainfuck completion.
 
@@ -76,6 +77,7 @@ Use when the Brainfuck source outputs bytes and you want the result as a string.
 
 ```cs
 using Esolang.Brainfuck;
+using System.Threading.Tasks;
 
 partial class BrainfuckSample
 {
@@ -108,6 +110,8 @@ Use when input is already in memory as text.
 ```cs
 using Esolang.Brainfuck;
 using System.IO.Pipelines;
+using System.Threading;
+using System.Threading.Tasks;
 
 partial class BrainfuckSample
 {
@@ -123,6 +127,8 @@ Use when input comes from a stream/pipeline (network, process, etc.).
 ```cs
 using Esolang.Brainfuck;
 using System.IO.Pipelines;
+using System.Threading;
+using System.Threading.Tasks;
 
 partial class BrainfuckSample
 {
@@ -138,6 +144,8 @@ Use when you want to push output bytes to a pipeline sink instead of returning a
 ```cs
 using Esolang.Brainfuck;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 partial class BrainfuckSample
 {
@@ -170,13 +178,14 @@ Use when the consumer needs raw bytes and controls text decoding.
 
 ## Combination Rules
 
-- Do not combine `string` return (`string` / `Task<string>` / `ValueTask<string>`) with an output parameter (`PipeWriter` or `TextWriter`).
+- Do not combine a string return (`string` / `string?` / `Task<string>` / `Task<string?>` / `ValueTask<string>` / `ValueTask<string?>`) with an output parameter (`PipeWriter` or `TextWriter`).
 - Do not combine `IEnumerable<byte>` / `IAsyncEnumerable<byte>` returns with an output parameter (`PipeWriter` or `TextWriter`).
 - Do not combine input sources in the same method. Choose one of: `string`, `PipeReader`, `TextReader`.
 - Use at most one output sink parameter. Choose one of: `PipeWriter`, `TextWriter`.
 - Use at most one `CancellationToken`.
+- Use at most one logger parameter (`ILogger` / `ILogger<T>`); see Logger Support below for the other places a logger can come from.
 - If source contains `,`, one input parameter (`string`, `PipeReader`, or `TextReader`) is required.
-- If source contains `.`, one output target is required: `string`, `Task<string>`, `ValueTask<string>`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>`, `PipeWriter`, or `TextWriter`.
+- If source contains `.`, one output target is required: a string return (`string` / `string?` / `Task<string>` / `Task<string?>` / `ValueTask<string>` / `ValueTask<string?>`), `IEnumerable<byte>`, `IAsyncEnumerable<byte>`, `PipeWriter`, or `TextWriter`.
 - If source does not contain `.`, output-related signatures are still valid and produce no output.
 - If source does not contain `,`, input parameters are still accepted but produce BF0009 (Hidden).
 
@@ -217,9 +226,6 @@ SampleMethod11: 0123456789
 SampleMethod5: 0123456789
 ```
 
-## See also
-
-- [The official Brainfuck page](https://www.muppetlabs.com/~breadbox/bf/)
 ## Logger Support
 
 The generator automatically detects and injects logging support if an `ILogger` or `ILogger<T>` is available. It searches in the following order:
@@ -230,8 +236,11 @@ The generator automatically detects and injects logging support if an `ILogger` 
 
 When a logger is detected, the generated code will emit `Trace` level logs for each Brainfuck command execution, including the instruction pointer (IP), command, data pointer, and the value at the data pointer.
 
-**Example:**
+**Example** (requires a reference to `Microsoft.Extensions.Logging.Abstractions`):
 ```csharp
+using Esolang.Brainfuck;
+using Microsoft.Extensions.Logging;
+
 public partial class MyBrainfuck(ILogger<MyBrainfuck> logger)
 {
     [GenerateBrainfuckMethod("+++")]
@@ -296,8 +305,12 @@ the generator.
 | [BF0004](Rules/BF0004.md) | Duplicate unsupported parameter pattern. |
 | [BF0005](Rules/BF0005.md) | Unsupported input parameter combination (`string` / `PipeReader` / `TextReader` mixed use). |
 | [BF0006](Rules/BF0006.md) | Unsupported parameter and return type combination. |
-| [BF0007](Rules/BF0007.md) | Source requires output interface (`string`/`Task<string>`/`ValueTask<string>`/byte sequence return or `PipeWriter`/`TextWriter` parameter). |
+| [BF0007](Rules/BF0007.md) | Source requires output interface (string return including nullable forms, byte sequence return, or `PipeWriter`/`TextWriter` parameter). |
 | [BF0008](Rules/BF0008.md) | Source requires input interface (`string`/`PipeReader`/`TextReader` parameter). |
 | [BF0009](Rules/BF0009.md) | Input parameter provided but source does not contain the input command (Hidden). |
 | [BF0010](Rules/BF0010.md) | Language version too low. |
 | [BF0011](Rules/BF0011.md) | Method must be partial. |
+
+## See also
+
+- [The official Brainfuck page](https://www.muppetlabs.com/~breadbox/bf/)
