@@ -1,4 +1,4 @@
-﻿using Esolang.Brainfuck.Processor;
+﻿using Esolang.Processor;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -55,6 +55,9 @@ public class BrainfuckMcpToolsTests
 
         await Assert.That(result.Status).IsEqualTo("runtime_error");
         await Assert.That(result.Error).IsNotNull();
+        await Assert.That(result.StateToken).IsNull();
+        await Assert.That(result.StateTokenUnavailableReason ?? string.Empty)
+            .Contains("runtime error");
     }
 
     [Test]
@@ -646,6 +649,9 @@ public class BrainfuckMcpToolsTests
             await Assert.That(outputSchema).Contains("completed");
             await Assert.That(outputSchema).Contains("output_limit");
             await Assert.That(outputSchema).Contains("base64");
+            await Assert.That(outputSchema).Contains("stateToken");
+            await Assert.That(outputSchema).Contains("inputConsumed");
+            await Assert.That(outputSchema).Contains("inputClosed");
 
             var stepSchema = tools[1].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(stepSchema).Contains("paused");
@@ -653,6 +659,7 @@ public class BrainfuckMcpToolsTests
             await Assert.That(stepSchema).Contains("tape");
             await Assert.That(stepSchema).Contains("stateToken");
             await Assert.That(stepSchema).Contains("stateTokenUnavailableReason");
+            await Assert.That(stepSchema).Contains("inputClosed");
 
             var callResult = await client.CallToolAsync(
                 "brainfuck_run",
@@ -702,6 +709,23 @@ public class BrainfuckMcpToolsTests
             await Assert.That(resumedStructured.GetProperty("outputText").GetString()).IsEqualTo("!");
             await Assert.That(resumedStructured.GetProperty("inputConsumed").GetInt64()).IsEqualTo(4);
 
+            // The same token can be handed to brainfuck_run, which
+            // resumes without the source and runs to completion
+            // (EOF yields NUL, ending the echo loop).
+            var runResumeToken = resumedStructured.GetProperty("stateToken").GetString()
+                ?? throw new InvalidOperationException("stateToken missing");
+            var runResumeResult = await client.CallToolAsync(
+                "brainfuck_run",
+                new Dictionary<string, object?> { ["state"] = runResumeToken },
+                cancellationToken: cancellation.Token);
+            var runResumeStructured = runResumeResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(runResumeStructured.GetProperty("status").GetString()).IsEqualTo("completed");
+            await Assert.That(runResumeStructured.GetProperty("outputText").GetString()).IsEqualTo(string.Empty);
+            await Assert.That(runResumeStructured.GetProperty("inputConsumed").GetInt64()).IsEqualTo(4);
+            await Assert.That(runResumeStructured.GetProperty("stateToken").ValueKind)
+                .IsEqualTo(System.Text.Json.JsonValueKind.Null);
+
             // A tampered token is an invalid_request, not a protocol error.
             var tamperedResult = await client.CallToolAsync(
                 "brainfuck_step",
@@ -717,12 +741,12 @@ public class BrainfuckMcpToolsTests
             await Assert.That(tamperedStructured.GetProperty("error").GetString() ?? string.Empty)
                 .Contains("malformed");
 
-            // A token for another language (Piet tag 2) is rejected distinctly.
+            // A token for another language (Piet) is rejected distinctly.
             var otherLanguageResult = await client.CallToolAsync(
                 "brainfuck_step",
                 new Dictionary<string, object?>
                 {
-                    ["state"] = StateTokenFormat.Encode(2, sourceEmbedded: true, [1, 2, 3]),
+                    ["state"] = StateTokenFormat.Encode(StateTokenLanguage.Piet, sourceEmbedded: true, [1, 2, 3]),
                     ["advanceSteps"] = 100,
                 },
                 cancellationToken: cancellation.Token);
