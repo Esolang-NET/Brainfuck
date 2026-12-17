@@ -50,4 +50,88 @@
   <data name="SyntaxEndDescription" xml:space="preserve">
     <value>If the byte at the data pointer is nonzero, then instead of moving the instruction pointer forward to the next command, jump it back to the command after the matching [ command.</value>
   </data>
+  <data name="StepCommandDescription" xml:space="preserve">
+    <value>execute brainfuck up to a step count and show the machine state.</value>
+  </data>
+  <data name="StepsOptionDescription" xml:space="preserve">
+    <value>total step count to reach (default 1000; 0 shows the initial state; no upper limit).</value>
+  </data>
+  <data name="AdvanceStepsOptionDescription" xml:space="preserve">
+    <value>steps to advance when resuming from --state (default 1000; 0 shows the resumed state).</value>
+  </data>
+  <data name="StateOptionDescription" xml:space="preserve">
+    <value>state token from an earlier step or run result; resume from that state (source may be omitted).</value>
+  </data>
+  <data name="InputOptionDescription" xml:space="preserve">
+    <value>input text fed byte by byte as UTF-8; '-' reads all of stdin and closes the input.</value>
+  </data>
+  <data name="InputClosedOptionDescription" xml:space="preserve">
+    <value>declare the input complete; reads past the end yield NUL instead of waiting for input.</value>
+  </data>
+  <data name="JsonOptionDescription" xml:space="preserve">
+    <value>print the result as JSON (same shape as the MCP brainfuck_step/brainfuck_run result) on stdout instead of program output and state text.</value>
+  </data>
+  <data name="TimeoutMsOptionDescription" xml:space="preserve">
+    <value>execution timeout in milliseconds (default: no timeout).</value>
+  </data>
+  <data name="MaxOutputBytesOptionDescription" xml:space="preserve">
+    <value>maximum output bytes to return (default: no limit).</value>
+  </data>
+  <data name="MaxStepsOptionDescription" xml:space="preserve">
+    <value>maximum steps executed by this invocation; status and state token are reported on stderr.</value>
+  </data>
+  <data name="SourceOrStateRequiredError" xml:space="preserve">
+    <value>source is required when --state is not specified.</value>
+  </data>
+  <data name="StepsAndStateError" xml:space="preserve">
+    <value>--steps and --state cannot be combined; use --advance-steps to resume from a state token.</value>
+  </data>
+  <data name="AdvanceStepsRequiresStateError" xml:space="preserve">
+    <value>--advance-steps is only valid together with --state.</value>
+  </data>
+  <data name="StepsNegativeError" xml:space="preserve">
+    <value>--steps and --advance-steps must not be negative.</value>
+  </data>
+  <data name="MaxStepsNegativeError" xml:space="preserve">
+    <value>--max-steps must not be negative.</value>
+  </data>
+  <data name="TimeoutOutputPositiveError" xml:space="preserve">
+    <value>--timeout-ms and --max-output-bytes must be positive when specified.</value>
+  </data>
+  <data name="StepStatusLine" xml:space="preserve">
+    <value>status: {0} (steps {1}/{2})</value>
+  </data>
+  <data name="RunStatusLine" xml:space="preserve">
+    <value>status: {0} (steps {1})</value>
+  </data>
+  <data name="OutputBytesLine" xml:space="preserve">
+    <value>output: {0} bytes (stdout)</value>
+  </data>
+  <data name="OutputTruncatedLine" xml:space="preserve">
+    <value>output truncated by the output limit</value>
+  </data>
+  <data name="TapeLine" xml:space="preserve">
+    <value>tape (length {0}, pointer {1}, cell {2}{3}): {4}</value>
+  </data>
+  <data name="NextLastLine" xml:space="preserve">
+    <value>next: {0}   last: {1}</value>
+  </data>
+  <data name="InputConsumedLine" xml:space="preserve">
+    <value>input consumed: {0} bytes (input closed: {1})</value>
+  </data>
+  <data name="WaitingForInputLine" xml:space="preserve">
+    <value>waiting for input: {0}</value>
+  </data>
+  <data name="StateTokenLine" xml:space="preserve">
+    <value>stateToken: {0}</value>
+  </data>
+  <data name="StateTokenUnavailableLine" xml:space="preserve">
+    <value>stateToken unavailable: {0}</value>
+  </data>
+  <data name="ErrorLine" xml:space="preserve">
+    <value>error: {0}</value>
+  </data>
+  <data name="NoneValue" xml:space="preserve">
+    <value>(none)</value>
+  </data>
 </root>

@@ -102,6 +102,22 @@ public class BrainfuckOptionBinder
     readonly Option<string?> End;
 
     /// <summary>
+    /// Whether any syntax option was explicitly specified on the
+    /// command line (as opposed to taking its default). Used when
+    /// resuming from a state token: the token stores the effective
+    /// syntax, so unspecified syntax options must not override it,
+    /// while explicitly specified ones must match it.
+    /// </summary>
+    /// <param name="parseResult">The parsed result.</param>
+    /// <returns><see langword="true"/> when a syntax option was given explicitly.</returns>
+    public bool HasExplicitSyntaxOptions(ParseResult parseResult)
+        => new Option[]
+        {
+            NoUseDefaultValue, IncrementPointer, DecrementPointer,
+            IncrementCurrent, DecrementCurrent, Output, Input, Begin, End,
+        }.Any(option => parseResult.GetResult(option) is { Implicit: false });
+
+    /// <summary>
     /// Gets effective Brainfuck syntax options from the parse result.
     /// </summary>
     /// <param name="parseResult">The parsed result.</param>

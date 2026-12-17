@@ -292,6 +292,7 @@ jobs:
       #     --require-assembly Esolang.Brainfuck.Generator \
       #     --require-assembly dotnet-brainfuck \
       #     --require-assembly dotnet-brainfuck-mcp \
+      #     --require-assembly Esolang.Brainfuck.Interpreter.Step \
       #     TestResults/*.cobertura.xml
       - name: Test with coverage
         shell: bash
@@ -327,6 +328,7 @@ jobs:
             --require-assembly Esolang.Brainfuck.Generator \
             --require-assembly dotnet-brainfuck \
             --require-assembly dotnet-brainfuck-mcp \
+            --require-assembly Esolang.Brainfuck.Interpreter.Step \
             TestResults/*.cobertura.xml
 
       - name: Publish coverage summary

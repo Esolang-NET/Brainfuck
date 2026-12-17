@@ -7,6 +7,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Interpreter\Esolang.Brainfuck.Interpreter.csproj" />
+    <!-- Test-only: proves CLI-issued state tokens resume in the MCP
+         tools and vice versa. Aliased because both tool assemblies
+         declare a global Program class. -->
+    <ProjectReference Include="..\Interpreter.Mcp\Esolang.Brainfuck.Interpreter.Mcp.csproj">
+      <Aliases>Mcp</Aliases>
+    </ProjectReference>
   </ItemGroup>
 
 </Project>

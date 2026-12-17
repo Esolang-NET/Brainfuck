@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>Esolang.Brainfuck.Interpreter.Step</AssemblyName>
+    <RootNamespace>Esolang.Brainfuck.Interpreter.Step</RootNamespace>
+    <Description>Shared step/run execution core for the dotnet-brainfuck CLI and the dotnet-brainfuck-mcp MCP server. Internal implementation detail of the two tools; not a standalone package.</Description>
+    <!-- Not packed as its own NuGet package: the assembly is bundled
+         into the dotnet-brainfuck and dotnet-brainfuck-mcp tool
+         packages that reference it. -->
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Processor\Esolang.Brainfuck.Processor.csproj" />
+  </ItemGroup>
+
+</Project>

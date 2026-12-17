@@ -11,6 +11,7 @@
   <Project Path="Generator.CoverageProbe/Esolang.Brainfuck.Generator.CoverageProbe.csproj" />
   <Project Path="samples/Generator.UseConsole/Esolang.Brainfuck.Generator.UseConsole.csproj" />
   <Project Path="Interpreter/Esolang.Brainfuck.Interpreter.csproj" />
+  <Project Path="Interpreter.Step/Esolang.Brainfuck.Interpreter.Step.csproj" />
   <Project Path="Interpreter.Tests/Esolang.Brainfuck.Interpreter.Tests.csproj" />
   <Project Path="Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj" />
   <Project Path="Interpreter.Mcp.Tests/Esolang.Brainfuck.Interpreter.Mcp.Tests.csproj" />

@@ -1,6 +1,7 @@
 using Esolang.Brainfuck.Interpreter;
 using System.CommandLine;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 
 return await RunWithCancelRegisterAsync(args);
 
@@ -16,10 +17,25 @@ static partial class Program
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The exit code of the interpreter.</returns>
     public static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken)
-        => await new RootCommand()
+    {
+        // Stream-backed writers over the real stdout/stderr so the
+        // step display can write exact program output bytes to
+        // stdout (Console.Out is a synchronized text writer with no
+        // access to the underlying stream). Text (help, parse
+        // results, state reports) is UTF-8 without a BOM.
+        using var output = new StreamWriter(
+            Console.OpenStandardOutput(), new UTF8Encoding(false), leaveOpen: true)
+        { AutoFlush = true };
+        using var error = new StreamWriter(
+            Console.OpenStandardError(), new UTF8Encoding(false), leaveOpen: true)
+        { AutoFlush = true };
+        return await new RootCommand()
             .AddBrainfuckCommands()
             .Parse(args)
-            .InvokeAsync(cancellationToken: cancellationToken);
+            .InvokeAsync(
+                new InvocationConfiguration { Output = output, Error = error },
+                cancellationToken);
+    }
 
     /// <summary>
     /// Runs the dotnet-brainfuck interpreter with the specified command-line arguments, input reader, and output writer. This method allows for redirection of input and output streams, making it suitable for testing or integration scenarios. It also supports cancellation through a CancellationToken.
@@ -46,7 +62,21 @@ static partial class Program
         }
         try
         {
-            return await RunAsync(args, cancellationToken);
+            // Invoke with the caller's writer as stdout instead of
+            // the standard-stream writers above, so redirected
+            // output is captured as text; Console.SetOut above still
+            // covers the legacy root execution, which writes to
+            // Console.Out directly.
+            return await new RootCommand()
+                .AddBrainfuckCommands()
+                .Parse(args)
+                .InvokeAsync(
+                    new InvocationConfiguration
+                    {
+                        Output = writer ?? Console.Out,
+                        Error = Console.Error,
+                    },
+                    cancellationToken);
         }
         finally
         {
