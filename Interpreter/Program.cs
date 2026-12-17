@@ -7,7 +7,7 @@ return await RunWithCancelRegisterAsync(args);
 /// <summary>
 /// The main program class for the Brainfuck interpreter. This class is responsible for setting up the command-line interface and handling user input. It defines the entry point of the application and orchestrates the execution of commands based on the provided arguments.
 /// </summary>
-partial class Program
+static partial class Program
 {
     /// <summary>
     /// Runs the dotnet-brainfuck interpreter with the specified command-line arguments and a cancellation token. This method sets up the command-line interface, adds Brainfuck-specific commands, and invokes the appropriate command based on the provided arguments. It returns the exit code of the interpreter.

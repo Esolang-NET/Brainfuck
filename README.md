@@ -9,9 +9,9 @@ Write Brainfuck once, call it as a C# method.
 ```cs
 using Esolang.Brainfuck;
 
-Console.WriteLine(BrainfuckSample.SampleMethod1());
+Console.WriteLine(Program.SampleMethod1());
 
-partial class BrainfuckSample
+static partial class Program
 {
 	[GenerateBrainfuckMethod("++++++[>++++++++<-]++++++++++[>.+<-]")]
 	public static partial string? SampleMethod1();
@@ -20,6 +20,9 @@ partial class BrainfuckSample
 // output:
 // 0123456789
 ```
+
+The top-level statements are the entry point, and the generated method lives on
+the `static partial class Program` declaration below them.
 
 As far as we know, this is the first Brainfuck source generator for .NET.
 
