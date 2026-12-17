@@ -192,6 +192,7 @@ public class StateTokenTests
         await Assert.That(BrainfuckStateToken.TryDecode(token, null, out var snapshot, out _)).IsTrue();
         var decoded = snapshot ?? throw new InvalidOperationException("snapshot missing");
         await Assert.That(decoded.Source).IsEqualTo("++>+.");
+        await Assert.That(decoded.Options).IsEqualTo(new BrainfuckOptions());
         await Assert.That(decoded.Steps).IsEqualTo(42);
         await Assert.That(decoded.InputConsumed).IsEqualTo(7);
         await Assert.That(decoded.LastCommandCode).IsEqualTo(0);
@@ -205,17 +206,18 @@ public class StateTokenTests
     public async Task BrainfuckToken_TruncatedPayloads_AreMalformed()
     {
         // Cut the payload after each successive field.
-        for (var fields = 0; fields <= 8; fields++)
+        for (var fields = 0; fields <= 9; fields++)
         {
             var writer = new StateTokenPayloadWriter();
             if (fields >= 1) writer.WriteString("++");
-            if (fields >= 2) writer.WriteSigned(0);
+            if (fields >= 2) writer.WriteUnsigned(0); // default syntax
             if (fields >= 3) writer.WriteSigned(0);
             if (fields >= 4) writer.WriteSigned(0);
             if (fields >= 5) writer.WriteSigned(0);
-            if (fields >= 6) writer.WriteSigned(-1);
-            if (fields >= 7) writer.WriteSigned(1);
-            if (fields >= 8) writer.WriteUnsigned(0);
+            if (fields >= 6) writer.WriteSigned(0);
+            if (fields >= 7) writer.WriteSigned(-1);
+            if (fields >= 8) writer.WriteSigned(1);
+            if (fields >= 9) writer.WriteUnsigned(0);
             // The tape field is always missing in this loop.
             var token = StateTokenFormat.Encode(1, sourceEmbedded: true, writer.ToArray());
             await Assert.That(BrainfuckStateToken.TryDecode(token, null, out _, out var error)).IsFalse();
@@ -225,6 +227,7 @@ public class StateTokenTests
         // Trailing surplus byte after a complete payload.
         var complete = new StateTokenPayloadWriter();
         complete.WriteString("++");
+        complete.WriteUnsigned(0); // default syntax
         complete.WriteSigned(0);
         complete.WriteSigned(0);
         complete.WriteSigned(0);
@@ -344,6 +347,7 @@ public class StateTokenTests
     {
         var writer = new StateTokenPayloadWriter();
         writer.WriteBytes(SourceHashPrefix("++"));
+        writer.WriteUnsigned(0); // default syntax
         writer.WriteSigned(1);
         writer.WriteSigned(0);
         writer.WriteSigned(5);
@@ -365,7 +369,6 @@ public class StateTokenTests
         await Assert.That(BrainfuckStateToken.TryDecode(token, "+-", out _, out var mismatchError)).IsFalse();
         await Assert.That(mismatchError).Contains("does not match");
     }
-
 
     [Test]
     public async Task Base58_ChunkBoundaryValues_RoundTrip()
@@ -402,6 +405,280 @@ public class StateTokenTests
             deflater.Write(new byte[StateTokenFormat.MaxPayloadLength + 1]);
         var token = CraftToken((byte)'E', (byte)'S', 1, 1, 1, compressed.ToArray());
         await Assert.That(TryDecodeError(token)).IsEqualTo(StateTokenError.LimitExceeded);
+    }
+
+    // ---------- custom syntax ----------
+
+    static BrainfuckOptions CustomOptions() => new(
+        IncrementPointer: "右",
+        DecrementPointer: "左",
+        IncrementCurrent: "増",
+        DecrementCurrent: "減",
+        Output: "出",
+        Input: "入",
+        Begin: "始",
+        End: "終");
+
+    static Processor.BrainfuckContext ContextFor(
+        string source, BrainfuckOptions options, int sequencesIndex, byte[] tape, int stackIndex = 0)
+        => new(
+            new BrainfuckSequenceEnumerable(source, options)
+                .Select(static v => v.Sequence).ToArray().AsMemory(),
+            ImmutableArray.Create(tape), sequencesIndex, stackIndex);
+
+    [Test]
+    public async Task BrainfuckToken_CustomSyntax_EmbeddedSourceRoundTrips()
+    {
+        var options = CustomOptions();
+        const string source = "増増右増出";
+        var context = ContextFor(source, options, sequencesIndex: 3, tape: [2, 1], stackIndex: 1);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            source, options, context, steps: 3, inputConsumed: 0, lastCommandCode: 1,
+            inputClosed: false, includeSource: true,
+            out var token, out var reason)).IsTrue();
+        await Assert.That(reason).IsNull();
+
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            token!, null, out var snapshot, out _)).IsTrue();
+        var decoded = snapshot ?? throw new InvalidOperationException("snapshot missing");
+        await Assert.That(decoded.Source).IsEqualTo(source);
+        await Assert.That(decoded.Options).IsEqualTo(options);
+        // Re-parsed with the stored syntax, not the default syntax
+        // (under which the whole source would be one comment).
+        await Assert.That(decoded.Context.Sequences.ToArray()).IsEquivalentTo(
+        [
+            BrainfuckSequence.IncrementCurrent,
+            BrainfuckSequence.IncrementCurrent,
+            BrainfuckSequence.IncrementPointer,
+            BrainfuckSequence.IncrementCurrent,
+            BrainfuckSequence.Output,
+        ]);
+        await Assert.That(decoded.Context.SequencesIndex).IsEqualTo(3);
+        await Assert.That(decoded.Context.Stack.SequenceEqual(new byte[] { 2, 1 })).IsTrue();
+    }
+
+    [Test]
+    public async Task BrainfuckToken_CustomSyntax_HashOnlyStillStoresSyntax()
+    {
+        var options = CustomOptions();
+        const string source = "増増右増出";
+        var context = ContextFor(source, options, sequencesIndex: 3, tape: [2, 1], stackIndex: 1);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            source, options, context, steps: 3, inputConsumed: 0, lastCommandCode: 1,
+            inputClosed: false, includeSource: false,
+            out var token, out _)).IsTrue();
+
+        // Only the source must be supplied again; the syntax comes
+        // from the token even though the source is hash-only.
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            token!, null, out _, out var missingError)).IsFalse();
+        await Assert.That(missingError).Contains("source is required");
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            token!, "増増右増入", out _, out var mismatchError)).IsFalse();
+        await Assert.That(mismatchError).Contains("does not match");
+
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            token!, source, out var snapshot, out _)).IsTrue();
+        var decoded = snapshot ?? throw new InvalidOperationException("snapshot missing");
+        await Assert.That(decoded.Options).IsEqualTo(options);
+        await Assert.That(decoded.Context.SequencesIndex).IsEqualTo(3);
+        await Assert.That(decoded.Context.Sequences.Span[3])
+            .IsEqualTo(BrainfuckSequence.IncrementCurrent);
+    }
+
+    [Test]
+    public async Task BrainfuckToken_DefaultSyntax_IsOmittedFromPayload()
+    {
+        var context = ContextFor("++", new BrainfuckOptions(), sequencesIndex: 1, tape: [1]);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            "++", new BrainfuckOptions(), context, steps: 1, inputConsumed: 0,
+            lastCommandCode: 3, inputClosed: false, includeSource: true,
+            out var token, out _)).IsTrue();
+
+        // Payload shape: source, syntax flag 0 (no strings follow),
+        // then the machine-state fields.
+        await Assert.That(StateTokenFormat.TryDecode(
+            token!, 1, out var payload, out var embedded, out _)).IsTrue();
+        await Assert.That(embedded).IsTrue();
+        var reader = new StateTokenPayloadReader(payload);
+        await Assert.That(reader.TryReadString(out var source) && source == "++").IsTrue();
+        await Assert.That(reader.TryReadUnsigned(out var syntaxFlag) && syntaxFlag == 0).IsTrue();
+        await Assert.That(reader.TryReadSigned(out var sequencesIndex) && sequencesIndex == 1).IsTrue();
+    }
+
+    [Test]
+    public async Task BrainfuckToken_EmptyDuplicateAndNullSyntax_RoundTripsLikeParser()
+    {
+        // Empty disables a command, duplicates resolve in parser
+        // declaration order, and null (as the CLI binder produces for
+        // --syntax-no-use-default-value) normalizes to empty.
+        var options = new BrainfuckOptions(
+            IncrementPointer: "x",
+            DecrementPointer: null!,
+            IncrementCurrent: "x",
+            DecrementCurrent: string.Empty,
+            Output: null!,
+            Input: string.Empty,
+            Begin: null!,
+            End: string.Empty);
+        var context = ContextFor("xx", options, sequencesIndex: 1, tape: [0]);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            "xx", options, context, steps: 1, inputConsumed: 0, lastCommandCode: 1,
+            inputClosed: false, includeSource: true,
+            out var token, out _)).IsTrue();
+
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            token!, null, out var snapshot, out _)).IsTrue();
+        var decoded = snapshot ?? throw new InvalidOperationException("snapshot missing");
+        await Assert.That(decoded.Options.IncrementPointer).IsEqualTo("x");
+        await Assert.That(decoded.Options.IncrementCurrent).IsEqualTo("x");
+        await Assert.That(decoded.Options.DecrementPointer).IsEqualTo(string.Empty);
+        await Assert.That(decoded.Options.Output).IsEqualTo(string.Empty);
+        await Assert.That(decoded.Options.Begin).IsEqualTo(string.Empty);
+        await Assert.That(decoded.Context.Sequences.ToArray()).IsEquivalentTo(
+        [
+            BrainfuckSequence.IncrementPointer,
+            BrainfuckSequence.IncrementPointer,
+        ]);
+    }
+
+    [Test]
+    public async Task BrainfuckToken_SyntaxValidationLimits()
+    {
+        // A syntax string at the length cap is stored; past it, and
+        // unpaired surrogates (which UTF-8 cannot round-trip), are
+        // reported unavailable instead of issuing an unresumable token.
+        var atCap = new string('a', BrainfuckStateToken.MaxSyntaxLength);
+        var atCapOptions = new BrainfuckOptions(IncrementCurrent: atCap);
+        var atCapContext = ContextFor(atCap + atCap, atCapOptions, sequencesIndex: 1, tape: [1]);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            atCap + atCap, atCapOptions, atCapContext, steps: 1, inputConsumed: 0,
+            lastCommandCode: 3, inputClosed: false, includeSource: true,
+            out var atCapToken, out _)).IsTrue();
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            atCapToken!, null, out var atCapSnapshot, out _)).IsTrue();
+        await Assert.That(atCapSnapshot!.Options.IncrementCurrent).IsEqualTo(atCap);
+
+        var context = ContextFor("++", new BrainfuckOptions(), sequencesIndex: 1, tape: [1]);
+        foreach (var invalid in new[]
+        {
+            new BrainfuckOptions(IncrementCurrent: new string('a', BrainfuckStateToken.MaxSyntaxLength + 1)),
+            new BrainfuckOptions(IncrementCurrent: "\uD800"),
+            new BrainfuckOptions(IncrementCurrent: "\uDC00"),
+            new BrainfuckOptions(IncrementCurrent: "a\uD800b"),
+            new BrainfuckOptions(IncrementCurrent: "\uD800\uD800"),
+            new BrainfuckOptions(IncrementCurrent: "\uDC00\uD800"),
+            new BrainfuckOptions(IncrementCurrent: "\U0001F600\uD800"),
+        })
+        {
+            await Assert.That(BrainfuckStateToken.TryIssue(
+                "++", invalid, context, steps: 1, inputConsumed: 0, lastCommandCode: 3,
+                inputClosed: false, includeSource: true,
+                out var invalidToken, out var invalidReason)).IsFalse();
+            await Assert.That(invalidToken).IsNull();
+            await Assert.That(invalidReason ?? string.Empty).Contains("syntax");
+        }
+
+        // A valid surrogate pair round-trips.
+        var pairOptions = new BrainfuckOptions(IncrementCurrent: "\U0001F600");
+        var pairContext = ContextFor("\U0001F600\U0001F600", pairOptions, sequencesIndex: 1, tape: [1]);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            "\U0001F600\U0001F600", pairOptions, pairContext, steps: 1, inputConsumed: 0,
+            lastCommandCode: 3, inputClosed: false, includeSource: true,
+            out var pairToken, out _)).IsTrue();
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            pairToken!, null, out var pairSnapshot, out _)).IsTrue();
+        await Assert.That(pairSnapshot!.Options.IncrementCurrent).IsEqualTo("\U0001F600");
+    }
+
+    [Test]
+    public async Task BrainfuckToken_MalformedSyntaxPayloads_AreRejected()
+    {
+        // Unknown syntax flag value.
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            CraftSyntaxToken(syntaxFlag: 2), null, out _, out var flagError)).IsFalse();
+        await Assert.That(flagError).Contains("malformed");
+
+        // Custom flag but truncated before all eight strings: the
+        // payload ends inside the syntax, with no machine-state
+        // fields after it to be misread as further syntax strings.
+        var truncatedWriter = new StateTokenPayloadWriter();
+        truncatedWriter.WriteString("++");
+        truncatedWriter.WriteUnsigned(1);
+        truncatedWriter.WriteString("a");
+        truncatedWriter.WriteString("b");
+        var truncatedToken = StateTokenFormat.Encode(
+            1, sourceEmbedded: true, truncatedWriter.ToArray());
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            truncatedToken, null, out _, out var truncatedError)).IsFalse();
+        await Assert.That(truncatedError).Contains("malformed");
+
+        // Custom flag storing the default syntax explicitly is not a
+        // token TryIssue emits (the default is omitted).
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            CraftSyntaxToken(syntaxFlag: 1, syntax: [">", "<", "+", "-", ".", ",", "[", "]"]),
+            null, out _, out var defaultError)).IsFalse();
+        await Assert.That(defaultError).Contains("malformed");
+
+        // Stored syntax past the length cap.
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            CraftSyntaxToken(
+                syntaxFlag: 1,
+                syntax: [new string('a', BrainfuckStateToken.MaxSyntaxLength + 1), "", "", "", "", "", "", ""]),
+            null, out _, out var longError)).IsFalse();
+        await Assert.That(longError).Contains("malformed");
+    }
+
+    static string CraftSyntaxToken(ulong syntaxFlag, string[]? syntax = null)
+    {
+        var writer = new StateTokenPayloadWriter();
+        writer.WriteString("++");
+        writer.WriteUnsigned(syntaxFlag);
+        foreach (var syntaxString in syntax ?? [])
+            writer.WriteString(syntaxString);
+        writer.WriteSigned(0);
+        writer.WriteSigned(0);
+        writer.WriteSigned(0);
+        writer.WriteSigned(0);
+        writer.WriteSigned(-1);
+        writer.WriteSigned(1);
+        writer.WriteUnsigned(0);
+        writer.WriteBytes([0]);
+        return StateTokenFormat.Encode(1, sourceEmbedded: true, writer.ToArray());
+    }
+
+    [Test]
+    public async Task BrainfuckToken_ConstrainedDecode_RejectsBeforeReparse()
+    {
+        var options = CustomOptions();
+        const string source = "増増右増出";
+        var context = ContextFor(source, options, sequencesIndex: 3, tape: [2, 1], stackIndex: 1);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            source, options, context, steps: 3, inputConsumed: 0, lastCommandCode: 1,
+            inputClosed: false, includeSource: true,
+            out var customToken, out _)).IsTrue();
+
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            customToken!, null, allowCustomSyntax: false, maxSourceLength: 100,
+            out var rejected, out var customError)).IsFalse();
+        await Assert.That(rejected).IsNull();
+        await Assert.That(customError).Contains("custom syntax");
+
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            customToken!, null, allowCustomSyntax: true, maxSourceLength: 4,
+            out _, out var lengthError)).IsFalse();
+        await Assert.That(lengthError).Contains("size limit");
+
+        // The default syntax decodes under the same constraints.
+        var defaultContext = ContextFor("++", new BrainfuckOptions(), sequencesIndex: 1, tape: [1]);
+        await Assert.That(BrainfuckStateToken.TryIssue(
+            "++", new BrainfuckOptions(), defaultContext, steps: 1, inputConsumed: 0,
+            lastCommandCode: 3, inputClosed: false, includeSource: true,
+            out var defaultToken, out _)).IsTrue();
+        await Assert.That(BrainfuckStateToken.TryDecode(
+            defaultToken!, null, allowCustomSyntax: false, maxSourceLength: 2,
+            out var snapshot, out _)).IsTrue();
+        await Assert.That(snapshot!.Options).IsEqualTo(new BrainfuckOptions());
     }
 
     // ---------- helpers ----------
@@ -449,6 +726,7 @@ public class StateTokenTests
     {
         var writer = new StateTokenPayloadWriter();
         writer.WriteString(source);
+        writer.WriteUnsigned(0); // default syntax
         writer.WriteSigned(sequencesIndex);
         writer.WriteSigned(stackIndex);
         writer.WriteSigned(steps);

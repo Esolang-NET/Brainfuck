@@ -37,28 +37,63 @@ arguments. Point your MCP client at it, for example:
 
 | Tool | Description |
 | --- | --- |
-| `brainfuck_run` | Run a Brainfuck program once (default syntax) and return its output. |
+| `brainfuck_run` | Run a Brainfuck program (default syntax, from source or a state token) and return its output. |
 | `brainfuck_step` | Execute a Brainfuck program up to a step count (re-execution or state-token resume) and return the machine state. |
 
-`brainfuck_run` is one-shot: input is supplied up front and there is no session
-state or interactive I/O. Input text is encoded as UTF-8 and fed byte by byte
-to `,` instructions (reads past the end yield NUL), so non-ASCII text
-round-trips through an echo program. Output bytes are returned both decoded as
-UTF-8 (`outputText`, invalid sequences replaced with U+FFFD) and
-base64-encoded (`outputBase64`, exact bytes).
+`brainfuck_run` executes a program to completion or to a limit: input is
+supplied up front, there is no interactive I/O, and the server keeps no
+session — resumption state travels in the opaque state token. Input
+text is encoded as UTF-8 and fed byte by byte to `,` instructions (reads
+past the end yield NUL), so non-ASCII text round-trips through an echo
+program. Output bytes are returned both decoded as UTF-8 (`outputText`,
+invalid sequences replaced with U+FFFD) and base64-encoded
+(`outputBase64`, exact bytes).
+
+It also accepts a `state` argument: a `stateToken` from an earlier
+`brainfuck_step` or `brainfuck_run` result. Execution then resumes from
+that exact state and runs for up to `maxSteps` more instructions in this
+call (`maxSteps` always bounds the current call, including on resume).
+For example, take an initial token from `brainfuck_step` with `steps: 0`
+and pass it to `brainfuck_run` to execute the program without repeating
+the source. `source` may be omitted when the token embeds it; a hash-only
+token requires the same `source` again (hash-checked), and a supplied
+`source` that does not match the token is an `invalid_request`. Input
+follows the same append convention as `brainfuck_step`: pass the input
+starting at the previous result's `inputConsumed` offset (the unconsumed
+remainder plus any appended input; the token does not store unconsumed
+input), and appending is rejected when the token was issued with the
+input closed. A run that has already read past the end of its input
+(EOF delivered as NUL) likewise issues its continuation token with the
+input closed; the `inputClosed` result field reports whether the input
+is closed at the stop point. Output on resume is only the increment this call produced,
+while `steps` and `inputConsumed` are cumulative across resumes.
+Continuable results (`step_limit`, `timeout`, `output_limit`) carry a
+fresh `stateToken` that can be resumed in either `brainfuck_run` or
+`brainfuck_step`; `completed` and `invalid_request` results carry none.
+Both tools are default-syntax only: a state token carrying a custom
+syntax (for example from a CLI step command) is an `invalid_request`.
 
 | Parameter | Default | Server-side cap | Meaning |
 | --- | --- | --- | --- |
-| `source` | (required) | 1,000,000 characters | Brainfuck source, default syntax (`> < + - . , [ ]`) |
-| `input` | none | 65,536 UTF-8 bytes | Input text, encoded as UTF-8 |
-| `maxSteps` | 10,000,000 | 100,000,000 | Maximum executed instructions |
+| `source` | (required unless `state` embeds it) | 1,000,000 characters | Brainfuck source, default syntax (`> < + - . , [ ]`) |
+| `input` | none | 65,536 UTF-8 bytes | Input text, encoded as UTF-8; on resume, from the previous `inputConsumed` offset |
+| `maxSteps` | 10,000,000 | 100,000,000 | Maximum instructions executed by this call, including on resume |
 | `timeoutMs` | 5,000 | 30,000 | Execution timeout in milliseconds |
-| `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned |
+| `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned by this call |
+| `state` | none | 1,000,000 characters | `stateToken` from an earlier `brainfuck_step`/`brainfuck_run` result; resumes from that state |
+| `includeStateSource` | `true` | — | Embed the source in an issued `stateToken`; `false` issues a hash-only token |
 
 The structured result contains `status` (`completed`, `step_limit`, `timeout`,
 `output_limit`, `invalid_request`, or `runtime_error` — always check this
-field for the outcome), `outputText`, `outputBase64`, `steps` (instructions
-actually executed), `truncated`, and `error`.
+field for the outcome), `outputText`, `outputBase64` (full output, or only
+this call's increment when resuming), `steps` and `inputConsumed`
+(cumulative, including before a resumed token), `truncated`, `inputClosed`,
+`stateToken`, `stateTokenUnavailableReason`, and `error`. `stateToken` is
+issued for `step_limit`, `timeout`, and `output_limit`; it is `null` for
+`completed`, `invalid_request`, and `runtime_error`, and also when the
+state is too large to serialize
+into a token, in which case `stateTokenUnavailableReason` explains why
+(it is `null` otherwise).
 
 `brainfuck_step` is for debugging: it executes the program up to a step
 count and returns the machine state at that point. The server is
@@ -73,7 +108,8 @@ stateless — there is no session — and there are two ways to advance:
   opaque `stateToken` capturing the exact machine state (tape, pointer,
   instruction index, cumulative steps and input consumption). Pass it
   back as `state` to resume incrementally for `advanceSteps` more steps
-  without re-executing. In this mode `input` starts at the previous
+  without re-executing (or pass it to `brainfuck_run` to run from there
+  under that tool's limits). In this mode `input` starts at the previous
   result's `inputConsumed` offset — the unconsumed remainder plus any
   appended input (after `waiting_input` everything was consumed, so
   just the appended input; the token does not store unconsumed input) —
@@ -113,11 +149,12 @@ count was reached, `waiting_input`, `completed`, `timeout`,
 steps before a resumed token), `requestedSteps` (after clamping; when
 resuming, the previous cumulative steps plus the clamped
 `advanceSteps`), `truncated`, `inputConsumed` (cumulative input bytes
-read), `waitingForInput` (`{ "kind": "char" }` when waiting, otherwise
+read), `inputClosed`, `waitingForInput` (`{ "kind": "char" }` when waiting, otherwise
 `null`), `state`, `stateToken`, `stateTokenUnavailableReason`, and
 `error`. `stateToken` is issued for `paused`, `waiting_input`,
-`timeout`, and `output_limit`; it is `null` for `completed` and
-`invalid_request`, and also when the state is too large to serialize
+`timeout`, and `output_limit`; it is `null` for `completed`,
+`invalid_request`, and `runtime_error`, and also when the state is too
+large to serialize
 into a token, in which case `stateTokenUnavailableReason` explains why
 (it is `null` otherwise). `state` is `null` for `invalid_request`;
 otherwise it holds `tape` (cell values in a window of radius 32 around

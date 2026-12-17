@@ -17,27 +17,43 @@ namespace Esolang.Brainfuck.Interpreter.Mcp;
 /// One of <c>completed</c>, <c>step_limit</c>, <c>timeout</c>,
 /// <c>output_limit</c>, <c>invalid_request</c>, or <c>runtime_error</c>.
 /// </param>
-/// <param name="OutputText">Program output decoded as UTF-8 (invalid sequences are replaced).</param>
-/// <param name="OutputBase64">Program output bytes, base64-encoded.</param>
-/// <param name="Steps">Number of executed Brainfuck instructions.</param>
+/// <param name="OutputText">Program output decoded as UTF-8 (invalid sequences are replaced); only this call's increment when resuming from a state token.</param>
+/// <param name="OutputBase64">Program output bytes, base64-encoded; only this call's increment when resuming from a state token.</param>
+/// <param name="Steps">Cumulative number of executed Brainfuck instructions, including steps before a resumed state token.</param>
 /// <param name="Truncated">Whether output was cut off by the output limit.</param>
+/// <param name="InputConsumed">Cumulative input bytes consumed, including input consumed before a resumed state token.</param>
+/// <param name="InputClosed">Whether the input is closed at the stop point, so a continuation token rejects appended input.</param>
+/// <param name="StateToken">Opaque token capturing the stop-point state for resumption, or <see langword="null"/> when the execution cannot be continued.</param>
+/// <param name="StateTokenUnavailableReason">Why no state token was issued for a continuable state, otherwise <see langword="null"/>.</param>
 /// <param name="Error">Error detail, or <see langword="null"/> on success.</param>
 public sealed record BrainfuckRunResult(
     [property: JsonPropertyName("status")]
     [property: Description("Outcome of the run: one of completed, step_limit, timeout, output_limit, invalid_request, or runtime_error. Always check this field; a non-completed status is reported here rather than as a protocol error.")]
     string Status,
     [property: JsonPropertyName("outputText")]
-    [property: Description("Program output bytes decoded as UTF-8. Invalid UTF-8 sequences are replaced with U+FFFD; use outputBase64 for the exact bytes.")]
+    [property: Description("Program output bytes decoded as UTF-8. Without a state argument this is the full output; when resuming from a state token it is only the output produced by this call. Invalid UTF-8 sequences are replaced with U+FFFD; use outputBase64 for the exact bytes.")]
     string OutputText,
     [property: JsonPropertyName("outputBase64")]
-    [property: Description("Exact program output bytes, base64-encoded.")]
+    [property: Description("Exact program output bytes, base64-encoded. Full output, or only this call's increment when resuming from a state token.")]
     string OutputBase64,
     [property: JsonPropertyName("steps")]
-    [property: Description("Number of Brainfuck instructions actually executed.")]
+    [property: Description("Cumulative number of Brainfuck instructions executed, including steps executed before a resumed state token. The maxSteps limit itself applies to this call only.")]
     long Steps,
     [property: JsonPropertyName("truncated")]
     [property: Description("Whether output was cut off by the maxOutputBytes limit.")]
     bool Truncated,
+    [property: JsonPropertyName("inputConsumed")]
+    [property: Description("Cumulative number of input bytes consumed, including input consumed before a resumed state token. When continuing from stateToken, pass input starting at this offset: the unconsumed remainder plus any appended input.")]
+    long InputConsumed,
+    [property: JsonPropertyName("inputClosed")]
+    [property: Description("Whether the input is closed at the stop point: a continuation stateToken issued here rejects appended input. True when the resumed token was issued with the input closed, or when this run already read past the end of its input (EOF delivered as NUL).")]
+    bool InputClosed,
+    [property: JsonPropertyName("stateToken")]
+    [property: Description("Opaque state token capturing the exact machine state at the stop point. Pass it back as the state argument of brainfuck_run or brainfuck_step to resume without re-executing from the start. Issued for step_limit, timeout, and output_limit; null when status is completed, invalid_request, or runtime_error, and when the state cannot be serialized (see stateTokenUnavailableReason).")]
+    string? StateToken,
+    [property: JsonPropertyName("stateTokenUnavailableReason")]
+    [property: Description("Why no stateToken was issued for a state that did not complete (for example the state is too large to serialize, or a runtime error occurred). Null when a token was issued, and when no token applies (completed or invalid_request).")]
+    string? StateTokenUnavailableReason,
     [property: JsonPropertyName("error")]
     [property: Description("Error or limit detail, or null when status is completed.")]
     string? Error);
@@ -104,6 +120,7 @@ public sealed record BrainfuckStepWaitingForInput(
 /// <param name="RequestedSteps">Requested step count after server-side clamping (total, or previous cumulative plus advance when resuming).</param>
 /// <param name="Truncated">Whether output was cut off by the output limit.</param>
 /// <param name="InputConsumed">Cumulative input bytes consumed, including input consumed before a resumed state token.</param>
+/// <param name="InputClosed">Whether the input is closed at the stop point, so a continuation token rejects appended input.</param>
 /// <param name="WaitingForInput">Awaited input when status is <c>waiting_input</c>, otherwise <see langword="null"/>.</param>
 /// <param name="State">Machine state at the stop point, or <see langword="null"/> for <c>invalid_request</c>.</param>
 /// <param name="StateToken">Opaque token capturing the stop-point state for incremental resumption, or <see langword="null"/> when the execution cannot be continued.</param>
@@ -131,6 +148,9 @@ public sealed record BrainfuckStepResult(
     [property: JsonPropertyName("inputConsumed")]
     [property: Description("Cumulative number of input bytes consumed up to the stop point, including input consumed before a resumed state token.")]
     long InputConsumed,
+    [property: JsonPropertyName("inputClosed")]
+    [property: Description("Whether the input is closed at the stop point: a continuation stateToken issued here rejects appended input, and reads past the end yield NUL instead of waiting_input.")]
+    bool InputClosed,
     [property: JsonPropertyName("waitingForInput")]
     [property: Description("What input is awaited when status is waiting_input; otherwise null.")]
     BrainfuckStepWaitingForInput? WaitingForInput,
@@ -138,7 +158,7 @@ public sealed record BrainfuckStepResult(
     [property: Description("Machine state at the stop point (tape window, pointer, next and last instruction). Null when status is invalid_request.")]
     BrainfuckStepState? State,
     [property: JsonPropertyName("stateToken")]
-    [property: Description("Opaque state token capturing the exact machine state at the stop point. Pass it back as the state argument to resume incrementally from here without re-executing from the start. Issued for paused, waiting_input, timeout, and output_limit; null when status is completed or invalid_request, and when the state cannot be serialized (see stateTokenUnavailableReason). The token is not human-readable; use state for inspection.")]
+    [property: Description("Opaque state token capturing the exact machine state at the stop point. Pass it back as the state argument of brainfuck_step or brainfuck_run to resume incrementally from here without re-executing from the start. Issued for paused, waiting_input, timeout, and output_limit; null when status is completed, invalid_request, or runtime_error, and when the state cannot be serialized (see stateTokenUnavailableReason). The token is not human-readable; use state for inspection.")]
     string? StateToken,
     [property: JsonPropertyName("stateTokenUnavailableReason")]
     [property: Description("Why no stateToken was issued for a state that did not complete (for example the state is too large to serialize, or a runtime error occurred). Null when a token was issued, and when no token applies (completed or invalid_request).")]
@@ -191,13 +211,16 @@ public static class BrainfuckMcpTools
     public const int TapeWindowRadius = 32;
 
     /// <summary>
-    /// Runs a Brainfuck program once (one-shot, no session) and returns its output.
+    /// Runs a Brainfuck program once (one-shot, no session) and returns
+    /// its output, or resumes from a state token and runs from there.
     /// </summary>
-    /// <param name="source">Brainfuck source code using the default syntax (&gt; &lt; + - . , [ ]).</param>
-    /// <param name="input">Optional input text, encoded as UTF-8 and fed byte by byte to ',' instructions; reads past the end yield NUL.</param>
-    /// <param name="maxSteps">Maximum executed instructions (default 10000000, capped at 100000000).</param>
+    /// <param name="source">Brainfuck source code using the default syntax (&gt; &lt; + - . , [ ]). Optional when <paramref name="state"/> embeds the source; required and hash-checked for hash-only tokens, and must match an embedded source when supplied.</param>
+    /// <param name="input">Optional input text, encoded as UTF-8 and fed byte by byte to ',' instructions; reads past the end yield NUL. When resuming from <paramref name="state"/>, this is the input starting at the previous result's inputConsumed offset: the unconsumed remainder plus any appended input.</param>
+    /// <param name="maxSteps">Maximum instructions executed by this call (default 10000000, capped at 100000000), including when resuming from <paramref name="state"/>.</param>
     /// <param name="timeoutMs">Execution timeout in milliseconds (default 5000, capped at 30000).</param>
-    /// <param name="maxOutputBytes">Maximum output bytes returned (default 65536, capped at 1048576).</param>
+    /// <param name="maxOutputBytes">Maximum output bytes returned by this call (default 65536, capped at 1048576).</param>
+    /// <param name="state">State token from an earlier <c>brainfuck_step</c> or <c>brainfuck_run</c> result; resumes execution from that state instead of starting over.</param>
+    /// <param name="includeStateSource">Whether a state token issued by this call embeds the source (default true); when false it carries only a source hash and resuming requires passing <paramref name="source"/> again.</param>
     /// <param name="cancellationToken">Cancellation token supplied by the MCP host.</param>
     /// <returns>The structured run result.</returns>
     [McpServerTool(
@@ -209,22 +232,37 @@ public static class BrainfuckMcpTools
         OpenWorld = false,
         UseStructuredContent = true,
         OutputSchemaType = typeof(BrainfuckRunResult))]
-    [Description("Run a Brainfuck program once with the default syntax and return its output. " +
-        "Input text is encoded as UTF-8 and fed byte by byte; output bytes are returned both " +
-        "decoded as UTF-8 (outputText) and base64-encoded (outputBase64). " +
+    [Description("Run a Brainfuck program with the default syntax and return its output. " +
+        "Without state, source is required and execution starts from the beginning. " +
+        "With state (a stateToken from an earlier brainfuck_step or brainfuck_run result), execution " +
+        "resumes from that exact state and runs for up to maxSteps more instructions in this call; " +
+        "source may be omitted when the token embeds it, a hash-only token requires the same source " +
+        "again (hash-checked), and a supplied source that does not match the token is invalid_request. " +
+        "For example, take an initial token from brainfuck_step with steps 0, then run it here without " +
+        "repeating the source. Input text is encoded as UTF-8 and fed byte by byte; when resuming, " +
+        "input starts at the previous result's inputConsumed offset (the unconsumed remainder plus any " +
+        "appended input; the token does not store unconsumed input), reads past the end yield NUL, and " +
+        "input cannot be appended to a token issued with the input closed; a run that has already " +
+        "delivered EOF as NUL issues its continuation token with the input closed (see the " +
+        "inputClosed result field). Output is the full output " +
+        "without state and only this call's increment with state, returned both decoded as UTF-8 " +
+        "(outputText) and base64-encoded (outputBase64); steps and inputConsumed are cumulative across " +
+        "resumes. Continuable results (step_limit, timeout, output_limit) carry a fresh stateToken for " +
+        "resuming in brainfuck_run or brainfuck_step; completed results do not. " +
         "Execution is bounded by maxSteps, timeoutMs, and maxOutputBytes (server-side caps apply). " +
-        "Input is supplied up front; there is no interactive I/O or session state. " +
         "Check the status field of the result for the outcome.")]
     public static async Task<BrainfuckRunResult> RunAsync(
-        [Description("Brainfuck source code using the default syntax (> < + - . , [ ]).")] string source,
-        [Description("Optional input text, encoded as UTF-8 (at most 65536 bytes) and fed byte by byte to ',' instructions. Reads past the end yield NUL.")] string? input = null,
-        [Description("Maximum executed instructions. Default 10000000, capped at 100000000.")] long? maxSteps = null,
+        [Description("Brainfuck source code using the default syntax (> < + - . , [ ]). Required unless state embeds the source; when state carries only a source hash, source is required and must match the hash, and a supplied source must match an embedded source.")] string? source = null,
+        [Description("Optional input text, encoded as UTF-8 (at most 65536 bytes) and fed byte by byte to ',' instructions. Reads past the end yield NUL. When resuming from state, pass the input starting at the previous result's inputConsumed offset: the unconsumed remainder plus any appended input. Input cannot be appended when the token was issued with the input closed; a run that has already delivered EOF as NUL issues its continuation token with the input closed.")] string? input = null,
+        [Description("Maximum instructions executed by this call, including when resuming from state. Default 10000000, capped at 100000000. The reported steps count is cumulative across resumes.")] long? maxSteps = null,
         [Description("Execution timeout in milliseconds. Default 5000, capped at 30000.")] int? timeoutMs = null,
-        [Description("Maximum output bytes returned. Default 65536, capped at 1048576.")] int? maxOutputBytes = null,
+        [Description("Maximum output bytes returned by this call. Default 65536, capped at 1048576.")] int? maxOutputBytes = null,
+        [Description("State token (stateToken) from an earlier brainfuck_step or brainfuck_run result. When given, execution resumes from that state instead of starting over. The token is opaque and must be passed back unchanged.")] string? state = null,
+        [Description("Whether a stateToken issued by this call embeds the source. Default true, so resuming needs no source. When false, the token carries only a source hash (smaller) and resuming requires passing the same source again.")] bool? includeStateSource = null,
         CancellationToken cancellationToken = default)
     {
-        if (source is null)
-            return Invalid("source is required.");
+        if (state is null && source is null)
+            return Invalid("source is required when state is not specified.");
         if (!TryValidateSourceAndInput(source, input, out var inputBytes, out var validationError))
             return Invalid(validationError);
         if (maxSteps is <= 0 || timeoutMs is <= 0 || maxOutputBytes is <= 0)
@@ -233,11 +271,14 @@ public static class BrainfuckMcpTools
         var effectiveMaxSteps = Math.Min(maxSteps ?? DefaultMaxSteps, MaxStepsCap);
         var effectiveTimeoutMs = Math.Min(timeoutMs ?? DefaultTimeoutMs, TimeoutMsCap);
         var effectiveMaxOutputBytes = Math.Min(maxOutputBytes ?? DefaultMaxOutputBytes, MaxOutputBytesCap);
+        var effectiveIncludeStateSource = includeStateSource ?? true;
 
         // The processor loop never yields for non-I/O instructions, so run it on a
         // worker thread to keep the MCP transport responsive to cancellation.
         return await Task.Run(
-            () => RunCore(source, inputBytes, effectiveMaxSteps, effectiveTimeoutMs, effectiveMaxOutputBytes, cancellationToken),
+            () => state is null
+                ? RunCore(source!, inputBytes, effectiveMaxSteps, effectiveTimeoutMs, effectiveMaxOutputBytes, effectiveIncludeStateSource, cancellationToken)
+                : ResumeRunCore(state, source, inputBytes, effectiveMaxSteps, effectiveTimeoutMs, effectiveMaxOutputBytes, effectiveIncludeStateSource, cancellationToken),
             CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -323,10 +364,10 @@ public static class BrainfuckMcpTools
     }
 
     static BrainfuckRunResult Invalid(string error)
-        => new("invalid_request", string.Empty, string.Empty, 0, false, error);
+        => new("invalid_request", string.Empty, string.Empty, 0, false, 0, false, null, null, error);
 
     static BrainfuckStepResult InvalidStep(string error, long requestedSteps)
-        => new("invalid_request", string.Empty, string.Empty, 0, requestedSteps, false, 0, null, null, null, null, error);
+        => new("invalid_request", string.Empty, string.Empty, 0, requestedSteps, false, 0, false, null, null, null, null, error);
 
     static bool TryValidateSourceAndInput(
         string? source,
@@ -359,19 +400,83 @@ public static class BrainfuckMcpTools
 
     // Internal so tests can exercise the defensive runtime_error path,
     // which no valid Brainfuck program can reach through RunAsync.
-    internal static async Task<BrainfuckRunResult> RunCore(
+    internal static Task<BrainfuckRunResult> RunCore(
         string source,
         byte[] inputBytes,
         long maxSteps,
         int timeoutMs,
         int maxOutputBytes,
         CancellationToken cancellationToken)
+        => RunCore(
+            source, inputBytes, maxSteps, timeoutMs, maxOutputBytes,
+            includeStateSource: true, cancellationToken);
+
+    static Task<BrainfuckRunResult> RunCore(
+        string source,
+        byte[] inputBytes,
+        long maxSteps,
+        int timeoutMs,
+        int maxOutputBytes,
+        bool includeStateSource,
+        CancellationToken cancellationToken)
+        => ExecuteRunCore(
+            source, initialContext: null, initialSteps: 0, initialInputConsumed: 0,
+            lastCommandCode: -1, inputClosed: false,
+            inputBytes, maxSteps, timeoutMs, maxOutputBytes,
+            includeStateSource, cancellationToken);
+
+    static async Task<BrainfuckRunResult> ResumeRunCore(
+        string state,
+        string? source,
+        byte[] inputBytes,
+        long maxSteps,
+        int timeoutMs,
+        int maxOutputBytes,
+        bool includeStateSource,
+        CancellationToken cancellationToken)
+    {
+        // Only the default syntax is accepted, and the source length
+        // cap applies to embedded sources too; both are checked
+        // during decoding, before the source is re-parsed, so a
+        // custom-syntax token is never resumed here and re-issued as
+        // a default-syntax token.
+        if (!BrainfuckStateToken.TryDecode(
+                state, source, allowCustomSyntax: false,
+                maxSourceLength: MaxSourceLength, out var snapshot, out var error))
+            return Invalid(error);
+        var resumed = snapshot!;
+        if (resumed.InputClosed && inputBytes.Length > 0)
+            return Invalid(
+                "input cannot be appended because the state token was issued with inputClosed.");
+        return await ExecuteRunCore(
+            resumed.Source, resumed.Context, resumed.Steps, resumed.InputConsumed,
+            resumed.LastCommandCode, resumed.InputClosed,
+            inputBytes, maxSteps, timeoutMs, maxOutputBytes,
+            includeStateSource, cancellationToken).ConfigureAwait(false);
+    }
+
+    static async Task<BrainfuckRunResult> ExecuteRunCore(
+        string source,
+        Processor.BrainfuckContext? initialContext,
+        long initialSteps,
+        long initialInputConsumed,
+        int lastCommandCode,
+        bool inputClosed,
+        byte[] inputBytes,
+        long maxSteps,
+        int timeoutMs,
+        int maxOutputBytes,
+        bool includeStateSource,
+        CancellationToken cancellationToken)
     {
         var output = new List<byte>();
-        long steps = 0;
+        long executedSteps = 0;
         var truncated = false;
         string status;
         string? error = null;
+        var context = default(Processor.BrainfuckContext);
+        var inputIndex = 0;
+        var eofDelivered = false;
 
         using var timeoutSource = new CancellationTokenSource(timeoutMs);
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
@@ -379,47 +484,64 @@ public static class BrainfuckMcpTools
 
         try
         {
-            var sequences = new BrainfuckSequenceEnumerable(source)
-                .Select(static v => v.Sequence)
-                .ToArray()
-                .AsMemory();
-            var context = new Processor.BrainfuckContext(sequences, Stack: [0], SequencesIndex: 0, StackIndex: 0);
-            var inputIndex = 0;
-
+            context = initialContext ?? new Processor.BrainfuckContext(
+                new BrainfuckSequenceEnumerable(source)
+                    .Select(static v => v.Sequence)
+                    .ToArray()
+                    .AsMemory(),
+                Stack: [0], SequencesIndex: 0, StackIndex: 0);
             while (Processor.SequenceCommands.BrainfuckSequenceCommand.TryGetCommand(context, out var command))
             {
-                if (steps >= maxSteps)
+                if (executedSteps >= maxSteps)
                 {
                     status = "step_limit";
                     error = $"Step limit of {maxSteps} reached.";
-                    return Result(status, output, steps, truncated, error);
+                    return Result(status, error);
                 }
+                var sequence = context.Sequences.Span[context.SequencesIndex];
                 if (command.IsIoCommand)
                 {
                     var ioEvent = await command.GetIoEventAsync(token).ConfigureAwait(false);
+                    // Account for I/O only after the instruction has
+                    // executed, as in ExecuteStepCore, so a token
+                    // issued after a timeout neither skips nor
+                    // duplicates a byte on resume.
+                    var consumedInput = false;
+                    var pendingEof = false;
+                    byte? pendingOutput = null;
                     if (ioEvent is Esolang.Processor.IOEvent.InputCharEvent inputCharEvent)
                     {
-                        inputCharEvent.Write(inputIndex < inputBytes.Length ? (char)inputBytes[inputIndex++] : '\0');
+                        consumedInput = inputIndex < inputBytes.Length;
+                        pendingEof = !consumedInput;
+                        inputCharEvent.Write(consumedInput ? (char)inputBytes[inputIndex] : '\0');
                     }
                     else if (ioEvent is Esolang.Processor.IOEvent.OutputCharEvent outputCharEvent)
                     {
                         if (output.Count >= maxOutputBytes)
                         {
                             truncated = true;
-                            return Result("output_limit", output, steps, truncated,
+                            return Result(
+                                "output_limit",
                                 $"Output limit of {maxOutputBytes} bytes reached.");
                         }
-                        output.Add((byte)outputCharEvent.Output);
+                        pendingOutput = (byte)outputCharEvent.Output;
                     }
                     context = ioEvent is null
                         ? await command.ExecuteAsync(token).ConfigureAwait(false)
                         : await command.ExecuteAsync(ioEvent, token).ConfigureAwait(false);
+                    if (consumedInput)
+                        inputIndex++;
+                    if (pendingEof)
+                        eofDelivered = true;
+                    if (pendingOutput is { } outputByte)
+                        output.Add(outputByte);
                 }
                 else
                 {
                     context = await command.ExecuteAsync(token).ConfigureAwait(false);
                 }
-                steps++;
+                lastCommandCode = (int)sequence;
+                executedSteps++;
             }
 
             status = "completed";
@@ -439,18 +561,35 @@ public static class BrainfuckMcpTools
             error = ex.Message;
         }
 
-        return Result(status, output, steps, truncated, error);
+        return Result(status, error);
 
-        static BrainfuckRunResult Result(string status, List<byte> output, long steps, bool truncated, string? error)
+        BrainfuckRunResult Result(string resultStatus, string? resultError)
         {
             var bytes = output.ToArray();
+            var cumulativeSteps = initialSteps + executedSteps;
+            var cumulativeInputConsumed = initialInputConsumed + inputIndex;
+            // A run reads past the end of its input as NUL, so once
+            // EOF has actually been delivered the input is closed for
+            // any continuation: appending input afterwards would not
+            // reproduce this execution. Before that point the token
+            // stays open and the caller continues with the unconsumed
+            // remainder plus any appended input.
+            var closed = inputClosed || eofDelivered;
+            var (stateToken, stateTokenUnavailableReason) = IssueStateToken(
+                resultStatus, source, context, cumulativeSteps,
+                cumulativeInputConsumed, lastCommandCode,
+                closed, includeStateSource);
             return new(
-                status,
+                resultStatus,
                 Encoding.UTF8.GetString(bytes),
                 Convert.ToBase64String(bytes),
-                steps,
+                cumulativeSteps,
                 truncated,
-                error);
+                cumulativeInputConsumed,
+                closed,
+                stateToken,
+                stateTokenUnavailableReason,
+                resultError);
         }
     }
 
@@ -482,11 +621,18 @@ public static class BrainfuckMcpTools
         bool includeStateSource,
         CancellationToken cancellationToken)
     {
-        if (!BrainfuckStateToken.TryDecode(state, source, out var snapshot, out var error))
+        // brainfuck_step only accepts the default syntax. A token
+        // issued elsewhere (for example by a future CLI step command)
+        // with a custom syntax must not resume here: this server
+        // would re-issue its continuation as a default-syntax token
+        // for a source that only parses under the custom syntax. The
+        // syntax and embedded-source length checks run during
+        // decoding, before the source is re-parsed.
+        if (!BrainfuckStateToken.TryDecode(
+                state, source, allowCustomSyntax: false,
+                maxSourceLength: MaxSourceLength, out var snapshot, out var error))
             return InvalidStep(error, advanceSteps);
         var resumed = snapshot!;
-        if (resumed.Source.Length > MaxSourceLength)
-            return InvalidStep("The state token exceeds the size limit.", advanceSteps);
         // inputClosed is part of the token state: once the input was
         // declared complete (and EOF may already have been delivered),
         // a resume cannot reopen it or append more input.
@@ -634,6 +780,7 @@ public static class BrainfuckMcpTools
                 requestedSteps,
                 truncated,
                 cumulativeInputConsumed,
+                inputClosed,
                 waitingForInput,
                 CaptureState(context, lastCommandCode < 0 ? null : CommandName((BrainfuckSequence)lastCommandCode)),
                 stateToken,
@@ -742,16 +889,17 @@ public static class BrainfuckMcpServer
                 Version = ServerVersion,
             },
             ServerInstructions =
-                "Use brainfuck_run to execute Brainfuck programs (default syntax) and verify their output. " +
-                "Use brainfuck_step to inspect the machine state (tape, pointer, next instruction) when " +
-                "debugging: re-execute up to a total step count, or pass back a result's stateToken as " +
-                "state to resume incrementally from that exact state. " +
+                "Use brainfuck_run to execute Brainfuck programs (default syntax) and verify their output, " +
+                "either from source or by passing back a result's stateToken as state to resume from that " +
+                "exact state. Use brainfuck_step to inspect the machine state (tape, pointer, next " +
+                "instruction) when debugging: re-execute up to a total step count, or resume from a " +
+                "stateToken incrementally. " +
                 "Execution is one-shot and stateless, bounded by step, time, and output limits.",
             ToolCollection =
             [
                 // Explicit registration only; no assembly scanning (Native AOT).
                 McpServerTool.Create(
-                    (Func<string, string?, long?, int?, int?, CancellationToken, Task<BrainfuckRunResult>>)BrainfuckMcpTools.RunAsync,
+                    (Func<string?, string?, long?, int?, int?, string?, bool?, CancellationToken, Task<BrainfuckRunResult>>)BrainfuckMcpTools.RunAsync,
                     new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
                 McpServerTool.Create(
                     (Func<string?, string?, long?, bool?, int?, int?, string?, long?, bool?, CancellationToken, Task<BrainfuckStepResult>>)BrainfuckMcpTools.StepAsync,

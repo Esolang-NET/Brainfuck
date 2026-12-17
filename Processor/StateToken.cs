@@ -33,15 +33,21 @@ namespace Esolang.Brainfuck.Processor;
 //
 // Brainfuck payload, in order:
 //   source string (embedded) or 16-byte SHA-256 prefix of the source
-//   UTF-8 bytes (hash only), sequences index, tape pointer index,
-//   cumulative steps, cumulative input bytes consumed, last executed
-//   instruction (-1 = none, otherwise the BrainfuckSequence value),
-//   full tape length, input-closed flag (0 or 1), and the tape bytes
-//   with trailing zero cells trimmed (the tape is re-extended with
-//   zeros to the full length on decode, so the reported tape length
-//   matches re-execution). The program is
-//   re-parsed from the source with the default syntax, which is the
-//   only syntax the MCP tools accept, so no syntax options are stored.
+//   UTF-8 bytes (hash only), custom-syntax flag (0 or 1), the eight
+//   effective syntax strings in BrainfuckOptions order when the flag
+//   is 1, sequences index, tape pointer index, cumulative steps,
+//   cumulative input bytes consumed, last executed instruction
+//   (-1 = none, otherwise the BrainfuckSequence value), full tape
+//   length, input-closed flag (0 or 1), and the tape bytes with
+//   trailing zero cells trimmed (the tape is re-extended with zeros
+//   to the full length on decode, so the reported tape length matches
+//   re-execution). The default syntax is represented by flag 0 and
+//   stores no strings. A custom syntax is always stored in full,
+//   including in hash-only tokens: the source hash covers only the
+//   source, because resuming must re-parse the supplied source with
+//   the syntax that produced the saved instruction index, and that
+//   syntax cannot be recovered from a hash. The program is re-parsed
+//   from the source plus the stored (or default) syntax on decode.
 
 /// <summary>Why a state token could not be decoded.</summary>
 public enum StateTokenError
@@ -598,6 +604,7 @@ public sealed class StateTokenPayloadReader(byte[] payload)
 
 /// <summary>A decoded Brainfuck execution state, ready to resume.</summary>
 /// <param name="Source">Program source (embedded in the token, or supplied and hash-checked).</param>
+/// <param name="Options">Effective syntax options the source was parsed with (the default syntax when the token stored none).</param>
 /// <param name="Context">Machine state at the stop point.</param>
 /// <param name="Steps">Cumulative executed instruction count.</param>
 /// <param name="InputConsumed">Cumulative input bytes consumed.</param>
@@ -605,6 +612,7 @@ public sealed class StateTokenPayloadReader(byte[] payload)
 /// <param name="InputClosed">Whether the input was declared complete.</param>
 public sealed record BrainfuckStateSnapshot(
     string Source,
+    BrainfuckOptions Options,
     BrainfuckContext Context,
     long Steps,
     long InputConsumed,
@@ -633,6 +641,8 @@ public static class BrainfuckStateToken
     public const long MaxCumulativeCount = 1_000_000_000_000;
     /// <summary>Maximum tape length a token may carry or restore.</summary>
     public const int MaxTapeLength = StateTokenFormat.MaxPayloadLength;
+    /// <summary>Maximum length, in characters, of each stored syntax string.</summary>
+    public const int MaxSyntaxLength = 1024;
 
     /// <summary>
     /// Issues a state token for a continuable state, or reports why the
@@ -658,6 +668,48 @@ public static class BrainfuckStateToken
         bool includeSource,
         out string? token,
         out string? unavailableReason)
+        => TryIssue(
+            source, new BrainfuckOptions(), context, steps, inputConsumed,
+            lastCommandCode, inputClosed, includeSource,
+            out token, out unavailableReason);
+
+    /// <summary>
+    /// Issues a state token for a continuable state parsed with the
+    /// given effective syntax options, or reports why the state cannot
+    /// be serialized into one within the format limits. The default
+    /// syntax is stored as a flag with no strings; any other syntax
+    /// stores all eight strings, including in hash-only tokens, so
+    /// decoding can re-parse the source exactly as it was parsed when
+    /// the state was captured. Empty syntax strings disable that
+    /// command and duplicate strings keep the parser's deterministic
+    /// resolution, matching <see cref="BrainfuckSequenceEnumerable"/>;
+    /// <see langword="null"/> strings are normalized to empty. Each
+    /// syntax string is limited to <see cref="MaxSyntaxLength"/>
+    /// characters and must not contain unpaired surrogates, which
+    /// UTF-8 storage could not round-trip.
+    /// </summary>
+    /// <param name="source">Program source, parsed with <paramref name="options"/>.</param>
+    /// <param name="options">Effective syntax options the source was parsed with.</param>
+    /// <param name="context">Machine state at the stop point.</param>
+    /// <param name="steps">Cumulative executed instruction count.</param>
+    /// <param name="inputConsumed">Cumulative input bytes consumed.</param>
+    /// <param name="lastCommandCode">Last executed instruction (-1 = none, otherwise the <see cref="BrainfuckSequence"/> value).</param>
+    /// <param name="inputClosed">Whether the input was declared complete.</param>
+    /// <param name="includeSource">Embed the source in the token; when <see langword="false"/>, only a SHA-256 prefix of the source is stored (a custom syntax is still stored in full) and decoding requires the source.</param>
+    /// <param name="token">The issued token, or <see langword="null"/> when issuance was given up.</param>
+    /// <param name="unavailableReason">Why issuance was given up, or <see langword="null"/> on success.</param>
+    /// <returns><see langword="true"/> when a token was issued.</returns>
+    public static bool TryIssue(
+        string source,
+        BrainfuckOptions options,
+        BrainfuckContext context,
+        long steps,
+        long inputConsumed,
+        int lastCommandCode,
+        bool inputClosed,
+        bool includeSource,
+        out string? token,
+        out string? unavailableReason)
     {
         token = null;
         unavailableReason = null;
@@ -675,6 +727,12 @@ public static class BrainfuckStateToken
             unavailableReason = "The state exceeds the limits for a state token.";
             return false;
         }
+        var syntax = SyntaxStrings(options);
+        if (!IsValidSyntax(syntax))
+        {
+            unavailableReason = "The syntax options cannot be serialized into a state token.";
+            return false;
+        }
         var tapeLength = fullTapeLength;
         while (tapeLength > 0 && tape[tapeLength - 1] == 0)
             tapeLength--;
@@ -684,6 +742,13 @@ public static class BrainfuckStateToken
             writer.WriteString(source);
         else
             writer.WriteBytes(SourceHash(source));
+        var isDefaultSyntax = IsDefaultSyntax(syntax);
+        writer.WriteUnsigned(isDefaultSyntax ? 0UL : 1UL);
+        if (!isDefaultSyntax)
+        {
+            foreach (var syntaxString in syntax)
+                writer.WriteString(syntaxString);
+        }
         writer.WriteSigned(context.SequencesIndex);
         writer.WriteSigned(context.StackIndex);
         writer.WriteSigned(steps);
@@ -720,7 +785,11 @@ public static class BrainfuckStateToken
     /// Decodes a state token, resolving the source from the token or
     /// from <paramref name="suppliedSource"/> (required and hash-checked
     /// for hash-only tokens, checked for equality when also supplied
-    /// with an embedded source).
+    /// with an embedded source). The syntax stored in the token (or
+    /// the default syntax when none was stored) is returned in the
+    /// snapshot and used to re-parse the source; hash-only tokens
+    /// still carry a custom syntax in full, so only the source needs
+    /// to be supplied again.
     /// </summary>
     /// <param name="token">State token to decode.</param>
     /// <param name="suppliedSource">Caller-supplied source, when available.</param>
@@ -730,6 +799,33 @@ public static class BrainfuckStateToken
     public static bool TryDecode(
         string token,
         string? suppliedSource,
+        out BrainfuckStateSnapshot? snapshot,
+        out string error)
+        => TryDecode(
+            token, suppliedSource, allowCustomSyntax: true,
+            maxSourceLength: int.MaxValue, out snapshot, out error);
+
+    /// <summary>
+    /// Decodes a state token under caller constraints, rejecting a
+    /// custom syntax or an over-length source before the source is
+    /// re-parsed. Hosts with tighter limits than the token format
+    /// (for example the MCP server's default-syntax-only tools and
+    /// source length cap) use this so a crafted token cannot make
+    /// them re-parse a large source under a custom syntax only to
+    /// reject it afterwards.
+    /// </summary>
+    /// <param name="token">State token to decode.</param>
+    /// <param name="suppliedSource">Caller-supplied source, when available.</param>
+    /// <param name="allowCustomSyntax">Whether a token carrying a custom syntax may decode.</param>
+    /// <param name="maxSourceLength">Maximum accepted source length in characters.</param>
+    /// <param name="snapshot">Decoded state, or <see langword="null"/> when decoding fails.</param>
+    /// <param name="error">Human-readable failure reason (never includes token contents), or empty on success.</param>
+    /// <returns><see langword="true"/> when the token decoded to a valid state.</returns>
+    public static bool TryDecode(
+        string token,
+        string? suppliedSource,
+        bool allowCustomSyntax,
+        int maxSourceLength,
         out BrainfuckStateSnapshot? snapshot,
         out string error)
     {
@@ -786,6 +882,21 @@ public static class BrainfuckStateToken
             }
             source = suppliedSource;
         }
+        if (source.Length > maxSourceLength)
+        {
+            error = "The state token exceeds the size limit.";
+            return false;
+        }
+        if (!TryReadSyntax(reader, out var options))
+        {
+            error = "The state token is malformed.";
+            return false;
+        }
+        if (!allowCustomSyntax && options != new BrainfuckOptions())
+        {
+            error = "The state token uses a custom syntax, which is not supported.";
+            return false;
+        }
         if (!reader.TryReadSigned(out var sequencesIndex)
             || !reader.TryReadSigned(out var stackIndex)
             || !reader.TryReadSigned(out var steps)
@@ -800,7 +911,7 @@ public static class BrainfuckStateToken
             return false;
         }
 
-        var sequences = new BrainfuckSequenceEnumerable(source)
+        var sequences = new BrainfuckSequenceEnumerable(source, options)
             .Select(static v => v.Sequence)
             .ToArray()
             .AsMemory();
@@ -828,8 +939,92 @@ public static class BrainfuckStateToken
             (int)sequencesIndex,
             (int)stackIndex);
         snapshot = new BrainfuckStateSnapshot(
-            source, context, steps, inputConsumed, (int)lastCommandCode, inputClosed == 1);
+            source, options, context, steps, inputConsumed,
+            (int)lastCommandCode, inputClosed == 1);
         return true;
+    }
+
+    // Reads the custom-syntax flag and, when set, the eight syntax
+    // strings in BrainfuckOptions order. A stored syntax must be a
+    // valid non-default syntax: TryIssue omits the default syntax, so
+    // storing it explicitly is not a token TryIssue would emit.
+    static bool TryReadSyntax(StateTokenPayloadReader reader, out BrainfuckOptions options)
+    {
+        options = new BrainfuckOptions();
+        if (!reader.TryReadUnsigned(out var customSyntax) || customSyntax > 1)
+            return false;
+        if (customSyntax == 0)
+            return true;
+        var syntax = new string[8];
+        for (var i = 0; i < syntax.Length; i++)
+        {
+            if (!reader.TryReadString(out syntax[i]))
+                return false;
+        }
+        if (!IsValidSyntax(syntax) || IsDefaultSyntax(syntax))
+            return false;
+        options = new BrainfuckOptions(
+            syntax[0], syntax[1], syntax[2], syntax[3],
+            syntax[4], syntax[5], syntax[6], syntax[7]);
+        return true;
+    }
+
+    static string[] SyntaxStrings(BrainfuckOptions options) =>
+    [
+        options.IncrementPointer ?? string.Empty,
+        options.DecrementPointer ?? string.Empty,
+        options.IncrementCurrent ?? string.Empty,
+        options.DecrementCurrent ?? string.Empty,
+        options.Output ?? string.Empty,
+        options.Input ?? string.Empty,
+        options.Begin ?? string.Empty,
+        options.End ?? string.Empty,
+    ];
+
+    static bool IsDefaultSyntax(string[] syntax) => syntax.SequenceEqual(
+    [
+        BrainfuckOptionsDefault.IncrementPointer,
+        BrainfuckOptionsDefault.DecrementPointer,
+        BrainfuckOptionsDefault.IncrementCurrent,
+        BrainfuckOptionsDefault.DecrementCurrent,
+        BrainfuckOptionsDefault.Output,
+        BrainfuckOptionsDefault.Input,
+        BrainfuckOptionsDefault.Begin,
+        BrainfuckOptionsDefault.End,
+    ]);
+
+    // The parser itself imposes no syntax constraints beyond treating
+    // an empty string as a disabled command (duplicates and prefixes
+    // resolve deterministically by length, then declaration order),
+    // so token validation only adds the storage limits: a per-string
+    // length cap, bounding re-parse cost on decode, and well-formed
+    // UTF-16, which UTF-8 storage can round-trip exactly.
+    static bool IsValidSyntax(string[] syntax)
+    {
+        foreach (var syntaxString in syntax)
+        {
+            if (syntaxString.Length > MaxSyntaxLength || HasUnpairedSurrogate(syntaxString))
+                return false;
+        }
+        return true;
+    }
+
+    static bool HasUnpairedSurrogate(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]))
+            {
+                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1]))
+                    return true;
+                i++;
+            }
+            else if (char.IsLowSurrogate(value[i]))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     static byte[] SourceHash(string source)
