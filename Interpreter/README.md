@@ -5,13 +5,13 @@ Brainfuck .NET tool.
 ## Install
 
 ```bash
-dotnet tool install -g dotnet-brainfuck --prerelease
+dotnet tool install -g dotnet-brainfuck
 ```
 
 ## Update
 
 ```bash
-dotnet tool update -g dotnet-brainfuck --prerelease
+dotnet tool update -g dotnet-brainfuck
 ```
 
 ## Usage

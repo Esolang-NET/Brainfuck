@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-18
+
+This is the stable 4.0.0 release, consolidating the changes developed during the 4.0.0 prerelease line (tracked against the shared Abstractions alphas, up to 4.0.0-alpha.4); see the 4.0.0-alpha.2 section below for the step events (`emitStepEvents`) introduced since 3.2.2, and this section for the step execution, state tokens, and other changes since then.
+
 ### Added
 
 - `dotnet-brainfuck`: added a `step` subcommand, the CLI counterpart of the MCP `brainfuck_step` tool with the same semantics (stateless re-execution up to a total `--steps` count, default 1,000, `0` for the initial state; `--input TEXT` in full or `--input -` for stdin, exhausting it stops with `waiting_input` unless `--input-closed` declares EOF as NUL) and, under `--json`, exactly the same result shape including `stateToken`. Program output (exact bytes) goes to stdout and the status/tape/stateToken report to stderr. There are no MCP-style server caps: `--steps` is unlimited and `--timeout-ms` / `--max-output-bytes` apply only when given. Exit codes: `completed`/`paused`/`output_limit` 0, `waiting_input` 3, `timeout` 124, errors 1 (malformed tokens included, as `invalid_request` JSON under `--json`). Custom syntax (`--syntax-*`) is supported and stored in issued tokens.
@@ -22,8 +26,8 @@ The format is based on Keep a Changelog.
 - `dotnet-brainfuck`: `--syntax-*` options are now recursive, so they can be given after a subcommand as well as before it (`dotnet-brainfuck step AAB --syntax-increment-current A ...` and the documented `parse` example now work as written).
 - Documentation: the Generator README (and the root README) now state by design that generated methods have no step counting, `MaxSteps`, `StepEvent`, resource limits/gates, or state capture/state tokens — a compile-time-embedded program is a different trust boundary from the Processor/MCP/CLI hosts, the tape and pointer are local variables, and `ILogger` `Trace` is the only observation point — including the semantic differences (end of input leaves the cell unchanged in generated methods, while Processor-based hosts write NUL or stop with `waiting_input`; comment characters count as steps only in the Processor-based hosts).
 - Documentation and samples: the Generator quick-start examples (root and Generator READMEs) and the `samples/Generator.UseConsole` sample now declare the generated methods on `static partial class Program` below their top-level statements, merging with the compiler-generated `Program` class, instead of on a separate sample class; the `dotnet-brainfuck-mcp` entry point was likewise rewritten from an explicit `static async Task<int> Main()` to top-level statements with an `[ExcludeFromCodeCoverage] static partial class Program` declaration, and the `dotnet-brainfuck` entry point's `Program` declaration is now `static partial`. Also fixed the Generator README's sample run command to target `net11.0` (the sample no longer targets `net8.0`) and closed its logger example code fence.
-- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.0.0-alpha.4`, which adds the shared state token base (`StateTokenLanguage` on every target framework; the `StateTokenFormat` envelope codec, `StateTokenBase58`, `StateTokenPayloadWriter`/`Reader`, and `StateTokenError` on net10.0 and later) that the state token API above is built on, and fixes base58 encoding of inputs past the chunk power table (large state tokens); only the Brainfuck payload lives in this repository.
-- Version aligned to `4.0.0-alpha.4` with the shared Abstractions prerelease line.
+- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.0.0`, which adds the shared state token base (`StateTokenLanguage` on every target framework; the `StateTokenFormat` envelope codec, `StateTokenBase58`, `StateTokenPayloadWriter`/`Reader`, and `StateTokenError` on net10.0 and later) that the state token API above is built on, and fixes base58 encoding of inputs past the chunk power table (large state tokens); only the Brainfuck payload lives in this repository.
+- Version set to `4.0.0`, aligned with the shared Abstractions 4.0.0 release.
 - `Esolang.Brainfuck.Generator`: generated locations (the generated methods, the `GenerateBrainfuckMethodAttribute` class, and the shared `ListDummyHelper`/`LoggerUtilities` helpers) now carry `[GeneratedCode("Esolang.Brainfuck.Generator", "<version>")]`, with the version read from the generator assembly's informational version at generation time. Coverage tools can now include or exclude the generated code by attribute instead of by file-name pattern; this repository's coverage probe keeps measuring it.
 - CI: coverage reports are now written to the solution-level `TestResults` directory via an absolute `--results-directory` (GUID-named cobertura files, one per test project) instead of per-project `--coverage-output` paths, matching the Abstractions repository.
 
@@ -233,7 +237,8 @@ The format is based on Keep a Changelog.
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0-alpha.2...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0
 [4.0.0-alpha.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0-alpha.2
 [3.2.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.1...v3.2.2
 [3.2.1]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.0...v3.2.1
