@@ -25,7 +25,7 @@ public partial class MethodGenerator
     /// </summary>
     /// <param name="status">The status of the method generation.</param>
     /// <returns>The emitted method.</returns>
-    /// <exception cref="ArgumentException"></exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="status"/> carries a generation error.</exception>
     static EmittedMethod EmitSuccessMethod(in Status status)
     {
         if (status.HasError) throw new ArgumentException("invalid status.", nameof(status));
@@ -127,14 +127,14 @@ public partial class MethodGenerator
     {
         var returnType_ = (INamedTypeSymbol)methodSymbol.ReturnType;
         var innerType = returnType_.TypeArguments.First();
-        var annoation = returnType_.TypeArgumentNullableAnnotations.First();
+        var annotation = returnType_.TypeArgumentNullableAnnotations.First();
         var builder = new StringBuilder();
         var isTask = status.ReturnKind is MethodReturnKind.TaskNullableString or MethodReturnKind.TaskString;
         var isNullable = status.ReturnKind is MethodReturnKind.TaskNullableString or MethodReturnKind.ValueTaskNullableString;
 
         if (isNullable)
         {
-            var bang = annoation is NullableAnnotation.None ? "!" : string.Empty;
+            var bang = annotation is NullableAnnotation.None ? "!" : string.Empty;
             var returnVal = $"default({innerType.ToDisplayString()}){bang}";
             if (isTask)
                 builder.AppendLine($"{space}return global::System.Threading.Tasks.Task.FromResult<{innerType.ToDisplayString()}>({returnVal});");
@@ -166,7 +166,7 @@ public partial class MethodGenerator
     /// <param name="sequences">The command sequence.</param>
     /// <param name="options">Internal generation options.</param>
     /// <param name="methodSymbol">The method symbol for which the code is being generated.</param>
-    /// <param name="status"></param> 
+    /// <param name="status">The generation status (return kind, input/output requirements, and diagnostics state).</param>
     /// <returns>The generated method body source code.</returns>
     static string GenerateMethodBodyCode(int indent, BrainfuckSequenceEnumerable sequences, ref InternalOptions options, IMethodSymbol methodSymbol, in Status status)
     {
@@ -894,7 +894,7 @@ public partial class MethodGenerator
             return true;
             static T GetNamedArgumentOrDefault<T>(AttributeData attributeData, string name, T defaultValue)
             {
-                // ImmutbaleArray<T> does not have a Find method...
+                // ImmutableArray<T> does not have a Find method...
                 foreach (var namedArgument in attributeData.NamedArguments)
                 {
                     if (StringComparer.Ordinal.Equals(namedArgument.Key, name))

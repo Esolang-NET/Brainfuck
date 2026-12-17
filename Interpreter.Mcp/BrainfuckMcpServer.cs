@@ -116,13 +116,13 @@ public static class BrainfuckMcpTools
     /// token issued by an earlier call, and returns the machine state
     /// at the stop point.
     /// </summary>
-    /// <param name="source">Brainfuck source code using the default syntax (&gt; &lt; + - . , [ ]). Optional when <paramref name="state"/> embeds the source.</param>
-    /// <param name="input">Input text encoded as UTF-8: the full input when re-executing, or only the appended input when resuming from <paramref name="state"/>.</param>
+    /// <param name="source">Brainfuck source code using the default syntax (&gt; &lt; + - . , [ ]). Optional when <paramref name="state"/> embeds the source; required and hash-checked for hash-only tokens, and must match an embedded source when supplied.</param>
+    /// <param name="input">Input text encoded as UTF-8: the full input when re-executing, or, when resuming from <paramref name="state"/>, the input starting at the previous result's <c>inputConsumed</c> offset (the unconsumed remainder plus any appended input; after <c>waiting_input</c> everything was consumed, so just the appended input).</param>
     /// <param name="steps">Total step count to reach (default 1000, capped at 100000000; 0 observes the initial state). Mutually exclusive with <paramref name="state"/>.</param>
     /// <param name="inputClosed">Whether the input is complete; when true, reads past the end yield NUL instead of waiting.</param>
     /// <param name="timeoutMs">Execution timeout in milliseconds (default 5000, capped at 30000).</param>
     /// <param name="maxOutputBytes">Maximum output bytes returned (default 65536, capped at 1048576).</param>
-    /// <param name="state">State token from an earlier <c>brainfuck_step</c> result; resumes incrementally from that state.</param>
+    /// <param name="state">State token from an earlier <c>brainfuck_step</c> or <c>brainfuck_run</c> result (or a default-syntax token from the <c>dotnet-brainfuck</c> CLI; custom-syntax tokens are CLI-only); resumes incrementally from that state.</param>
     /// <param name="advanceSteps">Incremental step count when resuming from <paramref name="state"/> (default 1000, capped at 100000000).</param>
     /// <param name="includeStateSource">Whether the issued state token embeds the source (default true); when false it carries only a source hash and resuming requires passing <paramref name="source"/> again.</param>
     /// <param name="cancellationToken">Cancellation token supplied by the MCP host.</param>

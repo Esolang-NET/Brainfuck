@@ -4,7 +4,7 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
-BF0010 | Brainfuck | Warning | Language version may be too low
+BF0010 | Brainfuck | Warning | [DiagnosticDescriptors](./Rules/BF0010.md)
 
 ## Release 0.1.0.0
 
