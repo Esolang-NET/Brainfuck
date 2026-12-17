@@ -15,9 +15,9 @@ Use `GenerateBrainfuckMethodAttribute` on a `partial` method.
 ```cs
 using Esolang.Brainfuck;
 
-Console.WriteLine(BrainfuckSample.SampleMethod1());
+Console.WriteLine(Program.SampleMethod1());
 
-partial class BrainfuckSample
+static partial class Program
 {
     [GenerateBrainfuckMethod("++++++[>++++++++<-]++++++++++[>.+<-]")]
     public static partial string? SampleMethod1();
@@ -26,6 +26,12 @@ partial class BrainfuckSample
 // output:
 // 0123456789
 ```
+
+The top-level statements are the entry point; the generated method lives on the
+`static partial class Program` declaration below them, which merges with the
+`Program` class the compiler generates for the top-level statements. The same
+shape is used by the runnable sample in
+`samples/Generator.UseConsole/Esolang.Brainfuck.Generator.UseConsole.cs`.
 
 ## Features
 
@@ -49,6 +55,8 @@ Exit-code signatures (`int` / `Task<int>` / `ValueTask<int>`) are also supported
 ## Signature Patterns
 
 The generator accepts one input source, one output destination, and an optional `CancellationToken`.
+
+The patterns below show only the generated-method declarations; they can live on any `partial` class (here `BrainfuckSample`), or on `static partial class Program` below top-level statements as in the usage example above.
 
 ### 1. Return string directly
 
@@ -177,7 +185,7 @@ Use when the consumer needs raw bytes and controls text decoding.
 You can run the sample project that includes all main signature patterns:
 
 ```bash
-dotnet run --project samples/Generator.UseConsole/Esolang.Brainfuck.Generator.UseConsole.csproj --framework net8.0
+dotnet run --project samples/Generator.UseConsole/Esolang.Brainfuck.Generator.UseConsole.csproj --framework net11.0
 ```
 
 Current sample methods in `samples/Generator.UseConsole/Esolang.Brainfuck.Generator.UseConsole.cs` include:
@@ -229,6 +237,8 @@ public partial class MyBrainfuck(ILogger<MyBrainfuck> logger)
     [GenerateBrainfuckMethod("+++")]
     public partial void Run(); // 'logger' from primary constructor will be used
 }
+```
+
 ## Diagnostics
 
 | ID | Meaning |

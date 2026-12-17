@@ -2,33 +2,33 @@
 using System.IO.Pipelines;
 using System.Text;
 
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod1)}: {await BrainfuckSample.SampleMethod1()}");
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod2)}: {await BrainfuckSample.SampleMethod2()}");
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod6)}: {await BrainfuckSample.SampleMethod6()}");
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod7)}: {BrainfuckSample.SampleMethod7()}");
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod8)}: {Encoding.UTF8.GetString([.. BrainfuckSample.SampleMethod8()])}");
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod9)}: {Encoding.UTF8.GetString(await ToByteArrayAsync(BrainfuckSample.SampleMethod9()))}");
+Console.WriteLine($"{nameof(Program.SampleMethod1)}: {await Program.SampleMethod1()}");
+Console.WriteLine($"{nameof(Program.SampleMethod2)}: {await Program.SampleMethod2()}");
+Console.WriteLine($"{nameof(Program.SampleMethod6)}: {await Program.SampleMethod6()}");
+Console.WriteLine($"{nameof(Program.SampleMethod7)}: {Program.SampleMethod7()}");
+Console.WriteLine($"{nameof(Program.SampleMethod8)}: {Encoding.UTF8.GetString([.. Program.SampleMethod8()])}");
+Console.WriteLine($"{nameof(Program.SampleMethod9)}: {Encoding.UTF8.GetString(await ToByteArrayAsync(Program.SampleMethod9()))}");
 
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod3)}: {await BrainfuckSample.SampleMethod3("A")}");
+Console.WriteLine($"{nameof(Program.SampleMethod3)}: {await Program.SampleMethod3("A")}");
 
 using var textReader = new StringReader("B");
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod10)}: {await BrainfuckSample.SampleMethod10(textReader)}");
+Console.WriteLine($"{nameof(Program.SampleMethod10)}: {await Program.SampleMethod10(textReader)}");
 
 var inputPipe = new Pipe();
 await inputPipe.Writer.WriteAsync(Encoding.UTF8.GetBytes("Z"));
 await inputPipe.Writer.CompleteAsync();
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod4)}: {await BrainfuckSample.SampleMethod4(inputPipe.Reader)}");
+Console.WriteLine($"{nameof(Program.SampleMethod4)}: {await Program.SampleMethod4(inputPipe.Reader)}");
 await inputPipe.Reader.CompleteAsync();
 
 using var textWriter = new StringWriter();
-await BrainfuckSample.SampleMethod11(textWriter);
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod11)}: {textWriter.ToString()}");
+await Program.SampleMethod11(textWriter);
+Console.WriteLine($"{nameof(Program.SampleMethod11)}: {textWriter.ToString()}");
 
 var outputPipe = new Pipe();
-await BrainfuckSample.SampleMethod5(outputPipe.Writer);
+await Program.SampleMethod5(outputPipe.Writer);
 await outputPipe.Writer.CompleteAsync();
 var outputText = await ReadAllAsUtf8StringAsync(outputPipe.Reader);
-Console.WriteLine($"{nameof(BrainfuckSample.SampleMethod5)}: {outputText}");
+Console.WriteLine($"{nameof(Program.SampleMethod5)}: {outputText}");
 await outputPipe.Reader.CompleteAsync();
 
 static async Task<string> ReadAllAsUtf8StringAsync(PipeReader reader)
@@ -63,7 +63,7 @@ static async Task<byte[]> ToByteArrayAsync(IAsyncEnumerable<byte> source)
     return [.. bytes];
 }
 
-partial class BrainfuckSample
+static partial class Program
 {
     /// <summary>
     /// Return pattern: Task&lt;string?&gt;. Output text is collected and returned to caller.
