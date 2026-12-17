@@ -1,6 +1,8 @@
-﻿using Esolang.Brainfuck.Processor;
+﻿using Esolang.Brainfuck.Interpreter.Step;
+using Esolang.Brainfuck.Processor;
 using Esolang.Interpreter;
 using System.CommandLine;
+using System.Text;
 
 
 namespace Esolang.Brainfuck.Interpreter;
@@ -22,10 +24,13 @@ public static class BrainfuckInterpreterExtensions
         var binder = command.AddDefaultGlobalOptions();
         return command
                 .AddDefaultCommand(binder)
-                .AddParseCommand(binder);
+                .AddParseCommand(binder)
+                .AddStepCommand(binder);
     }
     /// <summary>
     /// Adds global options that represent Brainfuck syntax configuration.
+    /// The options are recursive so they can be given before or after
+    /// a subcommand (<c>parse</c> / <c>step</c>), not only at the root.
     /// </summary>
     /// <param name="rootCommand">The target root command.</param>
     /// <returns>A binder that groups the added options.</returns>
@@ -36,47 +41,54 @@ public static class BrainfuckInterpreterExtensions
         {
             Description = SR.Get("SyntaxNoUseDefaultValueDescription"),
             DefaultValueFactory = _ => false,
+            Recursive = true,
         };
         rootCommand.Options.Add(noUseDefaultValue);
         var incrementPointer = new Option<string?>("--syntax-increment-pointer", "-sip")
         {
             DefaultValueFactory = _ => null,
             Description = SR.Get("SyntaxIncrementPointerDescription"),
+            Recursive = true,
         };
         rootCommand.Options.Add(incrementPointer);
         var decrementPointer = new Option<string?>("--syntax-dencrement-pointer", "-sdp")
         {
             DefaultValueFactory = _ => null,
             Description = SR.Get("SyntaxDecrementPointerDescription"),
+            Recursive = true,
         };
         rootCommand.Options.Add(decrementPointer);
         var incrementCurrent = new Option<string?>("--syntax-increment-current", "-sic")
         {
             DefaultValueFactory = _ => null,
             Description = SR.Get("SyntaxIncrementCurrentDescription"),
+            Recursive = true,
         };
         rootCommand.Options.Add(incrementCurrent);
         var decrementCurrent = new Option<string?>("--syntax-decrement-current", "-sdc")
         {
             DefaultValueFactory = _ => null,
             Description = SR.Get("SyntaxDecrementCurrentDescription"),
+            Recursive = true,
         };
         rootCommand.Options.Add(decrementCurrent);
         var output = new Option<string?>("--syntax-output", "-so")
         {
             DefaultValueFactory = _ => null,
             Description = SR.Get("SyntaxOutputDescription"),
+            Recursive = true,
         };
         rootCommand.Options.Add(output);
         var input = new Option<string?>("--syntax-input", "-si")
         {
             DefaultValueFactory = _ => null,
-            Description = SR.Get("SyntaxInputDescription")
+            Description = SR.Get("SyntaxInputDescription"),
+            Recursive = true,
         };
         rootCommand.Options.Add(input);
-        var begin = new Option<string?>("--syntax-begin", "-sb") { DefaultValueFactory = _ => null, Description = SR.Get("SyntaxBeginDescription") };
+        var begin = new Option<string?>("--syntax-begin", "-sb") { DefaultValueFactory = _ => null, Description = SR.Get("SyntaxBeginDescription"), Recursive = true };
         rootCommand.Options.Add(begin);
-        var end = new Option<string?>("--syntax-end", "-se") { DefaultValueFactory = _ => null, Description = SR.Get("SyntaxEndDescription") };
+        var end = new Option<string?>("--syntax-end", "-se") { DefaultValueFactory = _ => null, Description = SR.Get("SyntaxEndDescription"), Recursive = true };
         rootCommand.Options.Add(end);
         return new(
             noUseDefaultValue: noUseDefaultValue,
@@ -91,7 +103,20 @@ public static class BrainfuckInterpreterExtensions
         );
     }
     /// <summary>
-    /// Configures the default execution command.
+    /// Configures the default execution command. Without the bounded
+    /// execution options (<c>--state</c>, <c>--max-steps</c>,
+    /// <c>--input</c>, <c>--input-closed</c>, <c>--json</c>,
+    /// <c>--timeout-ms</c>, <c>--max-output-bytes</c>) this is the
+    /// historical interactive execution: source is required and I/O
+    /// is connected to the console. With any of them, execution goes
+    /// through the shared step engine (the same core as the MCP
+    /// <c>brainfuck_run</c> tool): source may be omitted when
+    /// <c>--state</c> embeds it, input comes from <c>--input</c>
+    /// (reads past the end yield NUL), program output goes to stdout,
+    /// and the status and state token are reported on stderr (or as
+    /// JSON on stdout with <c>--json</c>). Unlike the MCP tools there
+    /// are no server-side caps, and custom-syntax state tokens resume
+    /// because the token stores the effective syntax.
     /// </summary>
     /// <param name="rootCommand">The target root command.</param>
     /// <param name="option">The syntax option binder.</param>
@@ -100,22 +125,333 @@ public static class BrainfuckInterpreterExtensions
         where T : Command
     {
         rootCommand.Description = SR.Get("RootCommandDescription");
-        Argument<string> sourceArgument = new("source")
+        Argument<string?> sourceArgument = new("source")
         {
-            Description = SR.Get("SourceArgumentDescription")
+            Description = SR.Get("SourceArgumentDescription"),
+            Arity = ArgumentArity.ZeroOrOne,
         };
         rootCommand.Arguments.Add(sourceArgument);
+        var stateOption = StateOption();
+        var maxStepsOption = new Option<long?>("--max-steps")
+        {
+            Description = SR.Get("MaxStepsOptionDescription"),
+            DefaultValueFactory = _ => null,
+            Recursive = false,
+        };
+        var inputOption = InputOption();
+        var inputClosedOption = InputClosedOption();
+        var jsonOption = JsonOption();
+        var timeoutOption = TimeoutOption();
+        var maxOutputOption = MaxOutputOption();
+        rootCommand.Options.Add(stateOption);
+        rootCommand.Options.Add(maxStepsOption);
+        rootCommand.Options.Add(inputOption);
+        rootCommand.Options.Add(inputClosedOption);
+        rootCommand.Options.Add(jsonOption);
+        rootCommand.Options.Add(timeoutOption);
+        rootCommand.Options.Add(maxOutputOption);
         rootCommand.SetAction(async (result, cancellationToken) =>
         {
-            var source = result.GetRequiredValue(sourceArgument);
-            var o = option.GetValue(result);
-
-            var processor = new BrainfuckProcessor(source: source, sourceOptions: o);
-
-            return await processor.RunToConsoleAsync(cancellationToken);
+            var source = result.GetValue(sourceArgument);
+            var state = result.GetValue(stateOption);
+            var maxSteps = result.GetValue(maxStepsOption);
+            var input = result.GetValue(inputOption);
+            var inputClosed = result.GetValue(inputClosedOption);
+            var json = result.GetValue(jsonOption);
+            var timeoutMs = result.GetValue(timeoutOption);
+            var maxOutputBytes = result.GetValue(maxOutputOption);
+            var bounded = state is not null || maxSteps is not null
+                || input is not null || inputClosed || json
+                || timeoutMs is not null || maxOutputBytes is not null;
+            if (!bounded)
+            {
+                if (source is null)
+                {
+                    result.InvocationConfiguration.Error.WriteLine(
+                        SR.Get("SourceOrStateRequiredError"));
+                    return 1;
+                }
+                var processor = new BrainfuckProcessor(
+                    source: source, sourceOptions: option.GetValue(result));
+                return await processor.RunToConsoleAsync(cancellationToken);
+            }
+            return await ExecuteRootAsync(
+                result, option, source, state, maxSteps, input,
+                inputClosed, json, timeoutMs, maxOutputBytes,
+                cancellationToken);
         });
         return rootCommand;
     }
+
+    static async Task<int> ExecuteRootAsync(
+        ParseResult result,
+        BrainfuckOptionBinder option,
+        string? source,
+        string? state,
+        long? maxSteps,
+        string? input,
+        bool inputClosed,
+        bool json,
+        int? timeoutMs,
+        long? maxOutputBytes,
+        CancellationToken cancellationToken)
+    {
+        var output = result.InvocationConfiguration.Output;
+        var error = result.InvocationConfiguration.Error;
+        string? validationError = null;
+        if (state is null && source is null)
+            validationError = SR.Get("SourceOrStateRequiredError");
+        else if (maxSteps is < 0)
+            validationError = SR.Get("MaxStepsNegativeError");
+        else if (timeoutMs is <= 0 || maxOutputBytes is <= 0)
+            validationError = SR.Get("TimeoutOutputPositiveError");
+        if (validationError is not null)
+            return BrainfuckStepDisplay.WriteRunResult(
+                BrainfuckStepEngine.InvalidRun(validationError), json, output, error);
+        try
+        {
+            var (inputBytes, stdinClosed) = await ReadInputAsync(input, cancellationToken);
+            var effectiveOptions = EffectiveOptions(option, result);
+            var expectedOptions = state is not null && option.HasExplicitSyntaxOptions(result)
+                ? effectiveOptions
+                : (BrainfuckOptions?)null;
+            var runResult = state is null
+                ? await BrainfuckStepEngine.RunAsync(
+                    source!, effectiveOptions, inputBytes,
+                    inputClosed || stdinClosed, maxSteps, timeoutMs,
+                    maxOutputBytes, includeStateSource: true, cancellationToken)
+                : await BrainfuckStepEngine.ResumeRunAsync(
+                    state, source, expectedOptions, inputBytes,
+                    inputClosed || stdinClosed, maxSteps, timeoutMs,
+                    maxOutputBytes, includeStateSource: true,
+                    allowCustomSyntax: true, maxSourceLength: int.MaxValue,
+                    cancellationToken);
+            return BrainfuckStepDisplay.WriteRunResult(runResult, json, output, error);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Ctrl+C: exit quietly with the shell convention code.
+            return 130;
+        }
+    }
+
+    /// <summary>
+    /// Adds the <c>step</c> subcommand: execute up to a total step
+    /// count (default 1,000, <c>0</c> for the initial state, no upper
+    /// limit) and show the machine state, or resume incrementally
+    /// from a <c>--state</c> token with <c>--advance-steps</c>. This
+    /// is the CLI counterpart of the MCP <c>brainfuck_step</c> tool
+    /// with the same semantics and, under <c>--json</c>, the same
+    /// result shape including <c>stateToken</c>; program output goes
+    /// to stdout and the state report to stderr. Input is supplied
+    /// in full with <c>--input</c> (<c>-</c> reads stdin and closes
+    /// the input); exhausting it stops with <c>waiting_input</c>
+    /// (exit code 3) unless <c>--input-closed</c> declares it
+    /// complete. Timeout and output limits apply only when
+    /// <c>--timeout-ms</c> / <c>--max-output-bytes</c> are given.
+    /// Custom syntax (<c>--syntax-*</c>) is supported and stored in
+    /// issued state tokens, so resuming needs no syntax options.
+    /// </summary>
+    /// <param name="rootCommand">The target root command.</param>
+    /// <param name="option">The syntax option binder.</param>
+    /// <returns>The configured command.</returns>
+    /// <typeparam name="T">The type of the root command.</typeparam>
+    public static T AddStepCommand<T>(this T rootCommand, BrainfuckOptionBinder option)
+        where T : Command
+    {
+        var stepCommand = new Command("step", SR.Get("StepCommandDescription"));
+        var sourceArgument = new Argument<string?>("source")
+        {
+            Description = SR.Get("SourceArgumentDescription"),
+            Arity = ArgumentArity.ZeroOrOne,
+        };
+        stepCommand.Arguments.Add(sourceArgument);
+        var stepsOption = new Option<long?>("--steps")
+        {
+            Description = SR.Get("StepsOptionDescription"),
+            DefaultValueFactory = _ => null,
+            Recursive = false,
+        };
+        var advanceStepsOption = new Option<long?>("--advance-steps")
+        {
+            Description = SR.Get("AdvanceStepsOptionDescription"),
+            DefaultValueFactory = _ => null,
+            Recursive = false,
+        };
+        var stateOption = StateOption();
+        var inputOption = InputOption();
+        var inputClosedOption = InputClosedOption();
+        var jsonOption = JsonOption();
+        var timeoutOption = TimeoutOption();
+        var maxOutputOption = MaxOutputOption();
+        stepCommand.Options.Add(stepsOption);
+        stepCommand.Options.Add(advanceStepsOption);
+        stepCommand.Options.Add(stateOption);
+        stepCommand.Options.Add(inputOption);
+        stepCommand.Options.Add(inputClosedOption);
+        stepCommand.Options.Add(jsonOption);
+        stepCommand.Options.Add(timeoutOption);
+        stepCommand.Options.Add(maxOutputOption);
+        stepCommand.SetAction(async (result, cancellationToken) =>
+            await ExecuteStepAsync(
+                result, option,
+                result.GetValue(sourceArgument),
+                result.GetValue(stepsOption),
+                result.GetValue(advanceStepsOption),
+                result.GetValue(stateOption),
+                result.GetValue(inputOption),
+                result.GetValue(inputClosedOption),
+                result.GetValue(jsonOption),
+                result.GetValue(timeoutOption),
+                result.GetValue(maxOutputOption),
+                cancellationToken));
+        rootCommand.Add(stepCommand);
+        return rootCommand;
+    }
+
+    static async Task<int> ExecuteStepAsync(
+        ParseResult result,
+        BrainfuckOptionBinder option,
+        string? source,
+        long? steps,
+        long? advanceSteps,
+        string? state,
+        string? input,
+        bool inputClosed,
+        bool json,
+        int? timeoutMs,
+        long? maxOutputBytes,
+        CancellationToken cancellationToken)
+    {
+        var output = result.InvocationConfiguration.Output;
+        var error = result.InvocationConfiguration.Error;
+        // Reported requestedSteps mirrors the MCP tool: the steps
+        // request when re-executing, the advance request when
+        // resuming (the engine adds the previous cumulative count
+        // once the token is read), clamped at zero for negatives.
+        var requestedSteps = state is null
+            ? Math.Max(0, steps ?? DefaultSteps)
+            : Math.Max(0, advanceSteps ?? DefaultSteps);
+        string? validationError = null;
+        if (state is not null && steps is not null)
+            validationError = SR.Get("StepsAndStateError");
+        else if (state is null && advanceSteps is not null)
+            validationError = SR.Get("AdvanceStepsRequiresStateError");
+        else if (state is null && source is null)
+            validationError = SR.Get("SourceOrStateRequiredError");
+        else if (steps is < 0 || advanceSteps is < 0)
+            validationError = SR.Get("StepsNegativeError");
+        else if (timeoutMs is <= 0 || maxOutputBytes is <= 0)
+            validationError = SR.Get("TimeoutOutputPositiveError");
+        if (validationError is not null)
+            return BrainfuckStepDisplay.WriteStepResult(
+                BrainfuckStepEngine.InvalidStep(validationError, requestedSteps),
+                json, output, error);
+        try
+        {
+            var (inputBytes, stdinClosed) = await ReadInputAsync(input, cancellationToken);
+            var effectiveOptions = EffectiveOptions(option, result);
+            var expectedOptions = state is not null && option.HasExplicitSyntaxOptions(result)
+                ? effectiveOptions
+                : (BrainfuckOptions?)null;
+            var stepResult = state is null
+                ? await BrainfuckStepEngine.StepAsync(
+                    source!, effectiveOptions, inputBytes, requestedSteps,
+                    inputClosed || stdinClosed, timeoutMs, maxOutputBytes,
+                    includeStateSource: true, cancellationToken)
+                : await BrainfuckStepEngine.ResumeStepAsync(
+                    state, source, expectedOptions, inputBytes, requestedSteps,
+                    inputClosed || stdinClosed, timeoutMs, maxOutputBytes,
+                    includeStateSource: true,
+                    allowCustomSyntax: true, maxSourceLength: int.MaxValue,
+                    cancellationToken);
+            return BrainfuckStepDisplay.WriteStepResult(stepResult, json, output, error);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Ctrl+C: exit quietly with the shell convention code.
+            return 130;
+        }
+    }
+
+    /// <summary>Default total/advance step count for the step subcommand, matching the MCP tool.</summary>
+    public const long DefaultSteps = 1_000;
+
+    // --input TEXT is the full input text (UTF-8 bytes); --input -
+    // reads stdin to the end, which also closes the input because
+    // its end is known. No --input means empty, still-open input.
+    static async Task<(byte[] Bytes, bool StdinClosed)> ReadInputAsync(
+        string? input, CancellationToken cancellationToken)
+    {
+        if (input is null)
+            return ([], false);
+        if (input != "-")
+            return (Encoding.UTF8.GetBytes(input), false);
+        var text = await Console.In.ReadToEndAsync(cancellationToken);
+        return (Encoding.UTF8.GetBytes(text), true);
+    }
+
+    // Effective syntax as a BrainfuckOptions with disabled commands
+    // normalized to empty strings (the binder reports null for
+    // unspecified commands under --syntax-no-use-default-value, and
+    // state tokens store empty), so fresh execution, token issuance,
+    // and the explicit-syntax match check all see the same value.
+    static BrainfuckOptions EffectiveOptions(BrainfuckOptionBinder option, ParseResult result)
+    {
+        var o = option.GetValue(result);
+        return new BrainfuckOptions(
+            o.IncrementPointer ?? string.Empty,
+            o.DecrementPointer ?? string.Empty,
+            o.IncrementCurrent ?? string.Empty,
+            o.DecrementCurrent ?? string.Empty,
+            o.Output ?? string.Empty,
+            o.Input ?? string.Empty,
+            o.Begin ?? string.Empty,
+            o.End ?? string.Empty);
+    }
+
+    static Option<string?> StateOption() => new("--state")
+    {
+        Description = SR.Get("StateOptionDescription"),
+        DefaultValueFactory = _ => null,
+        Recursive = false,
+    };
+
+    static Option<string?> InputOption() => new("--input")
+    {
+        Description = SR.Get("InputOptionDescription"),
+        DefaultValueFactory = _ => null,
+        Recursive = false,
+    };
+
+    static Option<bool> InputClosedOption() => new("--input-closed")
+    {
+        Description = SR.Get("InputClosedOptionDescription"),
+        DefaultValueFactory = _ => false,
+        Recursive = false,
+    };
+
+    static Option<bool> JsonOption() => new("--json")
+    {
+        Description = SR.Get("JsonOptionDescription"),
+        DefaultValueFactory = _ => false,
+        Recursive = false,
+    };
+
+    static Option<int?> TimeoutOption() => new("--timeout-ms")
+    {
+        Description = SR.Get("TimeoutMsOptionDescription"),
+        DefaultValueFactory = _ => null,
+        Recursive = false,
+    };
+
+    static Option<long?> MaxOutputOption() => new("--max-output-bytes")
+    {
+        Description = SR.Get("MaxOutputBytesOptionDescription"),
+        DefaultValueFactory = _ => null,
+        Recursive = false,
+    };
+
     /// <summary>
     /// Adds a subcommand that prints parse results.
     /// </summary>

@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Processor\Esolang.Brainfuck.Processor.csproj" />
+    <ProjectReference Include="..\Interpreter.Step\Esolang.Brainfuck.Interpreter.Step.csproj" />
   </ItemGroup>
   
   <ItemGroup>

@@ -1,4 +1,5 @@
-﻿using Esolang.Brainfuck.Processor;
+﻿using Esolang.Brainfuck.Interpreter.Step;
+using Esolang.Brainfuck.Processor;
 using Esolang.Processor;
 using System.Collections.Immutable;
 

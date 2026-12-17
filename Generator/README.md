@@ -239,6 +239,53 @@ public partial class MyBrainfuck(ILogger<MyBrainfuck> logger)
 }
 ```
 
+## Execution Limits and State (By Design)
+
+A generated method embeds a Brainfuck program chosen by the developer at
+compile time. That is a different trust boundary from the Processor, the
+MCP server, and the CLI `step` subcommand, which execute a program supplied
+at runtime and therefore bound and observe it. The generated runtime is
+intentionally not part of that machinery:
+
+- No step counting, no `MaxSteps`, and no `StepEvent`: the program is
+  emitted as straight-line code with loops, with no runtime step counter
+  or external step reporting (the `Trace` log's instruction index is a
+  compile-time constant per command site, not a counted step).
+- No resource limits or gates: the tape grows as needed and output is
+  unbounded, exactly like ordinary code the developer wrote.
+- No state capture, resumption, or state token: the tape and data pointer
+  are local variables of the generated method, so the machine state cannot
+  be observed, serialized, or resumed from outside, and generated methods
+  neither issue nor accept the state tokens used by the MCP tools and the
+  CLI.
+- The only observation point is the `ILogger` `Trace` log described above
+  (instruction index, standard command character, data pointer, and cell
+  value, once per non-comment command).
+- A `CancellationToken` parameter is observed only at I/O awaits; a pure
+  computation loop cannot be cancelled or bounded. An infinite loop in a
+  generated method is a bug in the developer's own program, to be handled
+  with ordinary debugging.
+
+Semantic differences from the Processor-based hosts (Processor, MCP, CLI)
+to be aware of:
+
+- End of input leaves the current cell unchanged in generated methods.
+  The Processor-based hosts instead write `'\0'` when the input is closed
+  or exhausted (MCP `brainfuck_run`, bounded CLI root execution, and
+  `step` with `--input-closed`, MCP `brainfuck_step` with
+  `inputClosed: true`), or stop with `waiting_input` before the
+  input command (`brainfuck_step` / CLI `step` without `--input-closed`).
+- Comment (non-command) characters count as steps in the Processor, MCP,
+  and CLI step counting; generated code has no step count and emits no
+  log entry for them.
+
+Cell wrapping (byte arithmetic), moving left at the first cell as a no-op,
+and tape growth match the Processor. When a program is untrusted, needs a
+step/time/output bound, or needs resumable state, run it through the
+Processor (step events and the state token API) or the MCP/CLI step hosts
+(state tokens issued and resumed for you) instead of embedding it with
+the generator.
+
 ## Diagnostics
 
 | ID | Meaning |

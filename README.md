@@ -42,6 +42,17 @@ For runnable examples, see:
 
 - [UseConsole sample](./samples/Generator.UseConsole/Esolang.Brainfuck.Generator.UseConsole.cs)
 
+Generated methods embed a program chosen at compile time, so by design they
+have no step counting, `MaxSteps`, `StepEvent`, resource limits, or state
+tokens; the tape and pointer are local variables and the only observation
+point is `ILogger` `Trace` logging. End of input also differs: generated
+methods leave the cell unchanged, while the Processor/MCP/CLI hosts write
+`'\0'` (or stop with `waiting_input` when stepping). See
+[Execution Limits and State (By Design)](./Generator/README.md#execution-limits-and-state-by-design)
+in the Generator README. For bounded, observable, resumable execution of a
+runtime-supplied program, use the Processor, `dotnet-brainfuck step`, or the
+MCP server instead.
+
 ## Implementation Status
 
 | Area | Status |

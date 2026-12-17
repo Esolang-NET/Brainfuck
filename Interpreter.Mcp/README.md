@@ -72,6 +72,13 @@ fresh `stateToken` that can be resumed in either `brainfuck_run` or
 `brainfuck_step`; `completed` and `invalid_request` results carry none.
 Both tools are default-syntax only: a state token carrying a custom
 syntax (for example from a CLI step command) is an `invalid_request`.
+Otherwise state tokens are interchangeable with the `dotnet-brainfuck`
+CLI: a token issued here resumes in `dotnet-brainfuck step --state` or
+the bounded root execution (`--state` / `--max-steps`), and a
+default-syntax token issued by the CLI resumes here, because both hosts
+share the same execution core and result shape (the CLI `step --json`
+output is exactly the `brainfuck_step` result shape, without the MCP
+server-side caps).
 
 | Parameter | Default | Server-side cap | Meaning |
 | --- | --- | --- | --- |

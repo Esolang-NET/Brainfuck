@@ -50,4 +50,88 @@
   <data name="SyntaxEndDescription" xml:space="preserve">
     <value>現在セルが 0 以外の場合、対応する [ の次の命令へ戻ります。</value>
   </data>
+  <data name="StepCommandDescription" xml:space="preserve">
+    <value>指定ステップまで Brainfuck を実行し、マシン状態を表示します。</value>
+  </data>
+  <data name="StepsOptionDescription" xml:space="preserve">
+    <value>到達する総ステップ数（既定 1000、0 で初期状態、上限なし）。</value>
+  </data>
+  <data name="AdvanceStepsOptionDescription" xml:space="preserve">
+    <value>--state から再開するときに進めるステップ数（既定 1000、0 で再開時点の状態）。</value>
+  </data>
+  <data name="StateOptionDescription" xml:space="preserve">
+    <value>以前の step / run 結果の state token。その状態から再開します（source は省略可）。</value>
+  </data>
+  <data name="InputOptionDescription" xml:space="preserve">
+    <value>UTF-8 バイト列として 1 バイトずつ渡す入力テキスト。'-' は stdin 全文を読み、入力を閉じます。</value>
+  </data>
+  <data name="InputClosedOptionDescription" xml:space="preserve">
+    <value>入力が完結していることを宣言します。末尾以降の読み取りは入力待ちではなく NUL になります。</value>
+  </data>
+  <data name="JsonOptionDescription" xml:space="preserve">
+    <value>プログラム出力と状態テキストの代わりに、結果を JSON（MCP の brainfuck_step / brainfuck_run と同じ形）で stdout に出力します。</value>
+  </data>
+  <data name="TimeoutMsOptionDescription" xml:space="preserve">
+    <value>実行タイムアウト（ミリ秒、既定はタイムアウトなし）。</value>
+  </data>
+  <data name="MaxOutputBytesOptionDescription" xml:space="preserve">
+    <value>返す出力の最大バイト数（既定は上限なし）。</value>
+  </data>
+  <data name="MaxStepsOptionDescription" xml:space="preserve">
+    <value>今回の実行で実行する最大ステップ数。status と state token は stderr に表示されます。</value>
+  </data>
+  <data name="SourceOrStateRequiredError" xml:space="preserve">
+    <value>--state が指定されていない場合は source が必要です。</value>
+  </data>
+  <data name="StepsAndStateError" xml:space="preserve">
+    <value>--steps と --state は併用できません。再開には --advance-steps を使ってください。</value>
+  </data>
+  <data name="AdvanceStepsRequiresStateError" xml:space="preserve">
+    <value>--advance-steps は --state と一緒の場合のみ有効です。</value>
+  </data>
+  <data name="StepsNegativeError" xml:space="preserve">
+    <value>--steps と --advance-steps は負数にできません。</value>
+  </data>
+  <data name="MaxStepsNegativeError" xml:space="preserve">
+    <value>--max-steps は負数にできません。</value>
+  </data>
+  <data name="TimeoutOutputPositiveError" xml:space="preserve">
+    <value>--timeout-ms と --max-output-bytes は指定時に正数である必要があります。</value>
+  </data>
+  <data name="StepStatusLine" xml:space="preserve">
+    <value>status: {0} (steps {1}/{2})</value>
+  </data>
+  <data name="RunStatusLine" xml:space="preserve">
+    <value>status: {0} (steps {1})</value>
+  </data>
+  <data name="OutputBytesLine" xml:space="preserve">
+    <value>output: {0} bytes (stdout)</value>
+  </data>
+  <data name="OutputTruncatedLine" xml:space="preserve">
+    <value>出力上限により出力が切り捨てられました</value>
+  </data>
+  <data name="TapeLine" xml:space="preserve">
+    <value>tape (length {0}, pointer {1}, cell {2}{3}): {4}</value>
+  </data>
+  <data name="NextLastLine" xml:space="preserve">
+    <value>next: {0}   last: {1}</value>
+  </data>
+  <data name="InputConsumedLine" xml:space="preserve">
+    <value>input consumed: {0} bytes (input closed: {1})</value>
+  </data>
+  <data name="WaitingForInputLine" xml:space="preserve">
+    <value>waiting for input: {0}</value>
+  </data>
+  <data name="StateTokenLine" xml:space="preserve">
+    <value>stateToken: {0}</value>
+  </data>
+  <data name="StateTokenUnavailableLine" xml:space="preserve">
+    <value>stateToken unavailable: {0}</value>
+  </data>
+  <data name="ErrorLine" xml:space="preserve">
+    <value>error: {0}</value>
+  </data>
+  <data name="NoneValue" xml:space="preserve">
+    <value>(なし)</value>
+  </data>
 </root>
