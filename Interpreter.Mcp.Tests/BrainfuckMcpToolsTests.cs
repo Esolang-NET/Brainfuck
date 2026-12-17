@@ -1,4 +1,5 @@
-﻿using ModelContextProtocol.Client;
+﻿using Esolang.Brainfuck.Processor;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.IO.Pipes;
@@ -394,7 +395,8 @@ public class BrainfuckMcpToolsTests
     {
         var result = await BrainfuckMcpTools.StepCore(
             ",", null!, requestedSteps: 100, inputClosed: false,
-            timeoutMs: 5_000, maxOutputBytes: 65_536, cancellationToken: default);
+            timeoutMs: 5_000, maxOutputBytes: 65_536,
+            includeStateSource: true, cancellationToken: default);
 
         await Assert.That(result.Status).IsEqualTo("runtime_error");
         await Assert.That(result.Error).IsNotNull();
@@ -649,6 +651,8 @@ public class BrainfuckMcpToolsTests
             await Assert.That(stepSchema).Contains("paused");
             await Assert.That(stepSchema).Contains("waiting_input");
             await Assert.That(stepSchema).Contains("tape");
+            await Assert.That(stepSchema).Contains("stateToken");
+            await Assert.That(stepSchema).Contains("stateTokenUnavailableReason");
 
             var callResult = await client.CallToolAsync(
                 "brainfuck_run",
@@ -678,6 +682,100 @@ public class BrainfuckMcpToolsTests
             var stepState = stepStructured.GetProperty("state");
             await Assert.That(stepState.GetProperty("nextCommand").GetString()).IsEqualTo(",");
             await Assert.That(stepState.GetProperty("tape").GetArrayLength()).IsEqualTo(1);
+
+            // Resume incrementally from the waiting_input state token,
+            // passing only the appended input.
+            var stateToken = stepStructured.GetProperty("stateToken").GetString()
+                ?? throw new InvalidOperationException("stateToken missing");
+            var resumedResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["state"] = stateToken,
+                    ["input"] = "!",
+                    ["advanceSteps"] = 100,
+                },
+                cancellationToken: cancellation.Token);
+            var resumedStructured = resumedResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(resumedStructured.GetProperty("status").GetString()).IsEqualTo("waiting_input");
+            await Assert.That(resumedStructured.GetProperty("outputText").GetString()).IsEqualTo("!");
+            await Assert.That(resumedStructured.GetProperty("inputConsumed").GetInt64()).IsEqualTo(4);
+
+            // A tampered token is an invalid_request, not a protocol error.
+            var tamperedResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["state"] = stateToken[..^2] + "11",
+                    ["advanceSteps"] = 100,
+                },
+                cancellationToken: cancellation.Token);
+            var tamperedStructured = tamperedResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(tamperedStructured.GetProperty("status").GetString()).IsEqualTo("invalid_request");
+            await Assert.That(tamperedStructured.GetProperty("error").GetString() ?? string.Empty)
+                .Contains("malformed");
+
+            // A token for another language (Piet tag 2) is rejected distinctly.
+            var otherLanguageResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["state"] = StateTokenFormat.Encode(2, sourceEmbedded: true, [1, 2, 3]),
+                    ["advanceSteps"] = 100,
+                },
+                cancellationToken: cancellation.Token);
+            var otherLanguageStructured = otherLanguageResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(otherLanguageStructured.GetProperty("status").GetString()).IsEqualTo("invalid_request");
+            await Assert.That(otherLanguageStructured.GetProperty("error").GetString() ?? string.Empty)
+                .Contains("different language");
+
+            // Hash-only tokens require the source again on resume.
+            var hashOnlyResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["source"] = ",[.,]",
+                    ["input"] = "や",
+                    ["steps"] = 100,
+                    ["includeStateSource"] = false,
+                },
+                cancellationToken: cancellation.Token);
+            var hashOnlyStructured = hashOnlyResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            var hashOnlyToken = hashOnlyStructured.GetProperty("stateToken").GetString()
+                ?? throw new InvalidOperationException("stateToken missing");
+            var hashResumeResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["state"] = hashOnlyToken,
+                    ["advanceSteps"] = 100,
+                    ["inputClosed"] = true,
+                },
+                cancellationToken: cancellation.Token);
+            var hashResumeStructured = hashResumeResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(hashResumeStructured.GetProperty("status").GetString()).IsEqualTo("invalid_request");
+            await Assert.That(hashResumeStructured.GetProperty("error").GetString() ?? string.Empty)
+                .Contains("source is required");
+            var hashResumeWithSourceResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["source"] = ",[.,]",
+                    ["state"] = hashOnlyToken,
+                    ["advanceSteps"] = 100,
+                    ["inputClosed"] = true,
+                },
+                cancellationToken: cancellation.Token);
+            var hashResumeWithSourceStructured = hashResumeWithSourceResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(hashResumeWithSourceStructured.GetProperty("status").GetString()).IsEqualTo("completed");
+            await Assert.That(hashResumeWithSourceStructured.GetProperty("stateToken").ValueKind)
+                .IsEqualTo(System.Text.Json.JsonValueKind.Null);
 
             var closedResult = await client.CallToolAsync(
                 "brainfuck_step",
