@@ -30,7 +30,7 @@ public readonly record struct BrainfuckOptions(
     /// <summary>
     /// brainfuck options
     /// </summary>
-    /// <param name="options"></param>
+    /// <param name="options">The options to copy the syntax tokens from.</param>
     public BrainfuckOptions(IBrainfuckOptions options) : this(
              IncrementPointer: options.IncrementPointer,
              DecrementPointer: options.DecrementPointer,

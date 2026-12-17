@@ -1,6 +1,5 @@
 
 #if NET
-// using System.Runtime.Loader;
 #else
 using Assembly = System.Reflection.Assembly;
 #endif

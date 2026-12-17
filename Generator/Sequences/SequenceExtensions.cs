@@ -7,20 +7,20 @@ static class SequenceExtensions
     /// <summary>
     /// enumerable sequence to nestable sequence
     /// </summary>
-    /// <param name="sequences"></param>
-    /// <returns></returns>
+    /// <param name="sequences">The flat command sequence.</param>
+    /// <returns>The sequence with matched loop bodies nested.</returns>
     public static IEnumerable<INestableSequence> Nest(this Sequence[] sequences) => Nest((ReadOnlyMemory<Sequence>)sequences);
     /// <summary>
     /// enumerable sequence to nestable sequence
     /// </summary>
-    /// <param name="sequences"></param>
-    /// <returns></returns>
+    /// <param name="sequences">The flat command sequence.</param>
+    /// <returns>The sequence with matched loop bodies nested.</returns>
     public static IEnumerable<INestableSequence> Nest(this Memory<Sequence> sequences) => Nest((ReadOnlyMemory<Sequence>)sequences);
     /// <summary>
     /// enumerable sequence to nestable sequence
     /// </summary>
-    /// <param name="sequences"></param>
-    /// <returns></returns>
+    /// <param name="sequences">The flat command sequence.</param>
+    /// <returns>The sequence with matched loop bodies nested.</returns>
     public static IEnumerable<INestableSequence> Nest(this ReadOnlyMemory<Sequence> sequences)
     {
         while (sequences.Length > 0)

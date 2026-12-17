@@ -22,7 +22,7 @@ public readonly record struct BrainfuckOptions(
     /// <summary>
     /// brainfuck options
     /// </summary>
-    /// <param name="options"></param>
+    /// <param name="options">The options to copy the syntax tokens from.</param>
     public BrainfuckOptions(IBrainfuckOptions options) : this(
              IncrementPointer: options.IncrementPointer,
              DecrementPointer: options.DecrementPointer,
@@ -38,8 +38,8 @@ public readonly record struct BrainfuckOptions(
     /// <summary>
     /// brainfuck options
     /// </summary>
-    /// <param name="info"></param>
-    /// <param name="context"></param>
+    /// <param name="info">The serialization info holding the syntax tokens.</param>
+    /// <param name="context">The streaming context for the deserialization.</param>
     public BrainfuckOptions(SerializationInfo info, StreamingContext context)
         : this(
              IncrementPointer: info.GetString(nameof(IncrementPointer)) ?? string.Empty,

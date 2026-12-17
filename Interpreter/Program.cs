@@ -90,8 +90,8 @@ static partial class Program
     /// <summary>
     /// Runs the dotnet-brainfuck interpreter with the specified command-line arguments. This method sets up a cancellation token to handle user interruptions (e.g., Ctrl+C) and ensures that the console event handler is properly registered and unregistered. It returns the exit code of the interpreter.
     /// </summary>
-    /// <param name="args"></param>
-    /// <returns></returns>
+    /// <param name="args">The command-line arguments.</param>
+    /// <returns>The exit code of the interpreter.</returns>
     [ExcludeFromCodeCoverage]
     static async Task<int> RunWithCancelRegisterAsync(string[] args)
     {

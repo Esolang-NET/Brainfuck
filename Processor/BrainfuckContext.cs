@@ -9,10 +9,10 @@ namespace Esolang.Brainfuck.Processor;
 /// <summary>
 /// brainfuck processor context
 /// </summary>
-/// <param name="Sequences"></param>
-/// <param name="Stack"></param>
-/// <param name="SequencesIndex"></param>
-/// <param name="StackIndex"></param>
+/// <param name="Sequences">The parsed command sequence being executed.</param>
+/// <param name="Stack">The tape (memory cells).</param>
+/// <param name="SequencesIndex">The index of the next command to execute.</param>
+/// <param name="StackIndex">The data pointer: the index of the current cell in <paramref name="Stack"/>.</param>
 [DebuggerDisplay("{" + nameof(DebuggerDisplay) + ",nq}")]
 public readonly record struct BrainfuckContext(ReadOnlyMemory<BrainfuckSequence> Sequences, ImmutableArray<byte> Stack, int SequencesIndex = default, int StackIndex = default) : IEquatable<BrainfuckContext>
 {

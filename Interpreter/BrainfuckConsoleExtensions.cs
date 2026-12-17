@@ -15,9 +15,9 @@ public static class BrainfuckInterpreterExtensions
     /// <summary>
     /// Adds a command that executes Brainfuck code with the specified syntax options.
     /// </summary>
-    /// <typeparam name="T"></typeparam>
-    /// <param name="command"></param>
-    /// <returns></returns>
+    /// <typeparam name="T">The command type.</typeparam>
+    /// <param name="command">The command to add the Brainfuck commands to.</param>
+    /// <returns>The same command, for chaining.</returns>
     public static T AddBrainfuckCommands<T>(this T command)
         where T : Command
     {
@@ -51,7 +51,7 @@ public static class BrainfuckInterpreterExtensions
             Recursive = true,
         };
         rootCommand.Options.Add(incrementPointer);
-        var decrementPointer = new Option<string?>("--syntax-dencrement-pointer", "-sdp")
+        var decrementPointer = new Option<string?>("--syntax-decrement-pointer", "--syntax-dencrement-pointer", "-sdp")
         {
             DefaultValueFactory = _ => null,
             Description = SR.Get("SyntaxDecrementPointerDescription"),

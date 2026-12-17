@@ -15,6 +15,7 @@ public class BrainfuckConsoleExtensionsTests
         await AssertCanParse(root, ["-snd"]);
         await AssertCanParse(root, ["--syntax-increment-pointer", "x"]);
         await AssertCanParse(root, ["-sip", "x"]);
+        await AssertCanParse(root, ["--syntax-decrement-pointer", "x"]);
         await AssertCanParse(root, ["--syntax-dencrement-pointer", "x"]);
         await AssertCanParse(root, ["-sdp", "x"]);
         await AssertCanParse(root, ["--syntax-increment-current", "x"]);
