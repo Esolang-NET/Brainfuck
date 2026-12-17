@@ -1,4 +1,5 @@
 ﻿using Esolang.Brainfuck.Processor;
+using Esolang.Processor;
 using System.Collections.Immutable;
 
 namespace Esolang.Brainfuck.Interpreter.Mcp.Tests;
@@ -204,11 +205,11 @@ public class StateTokenTests
     [Test]
     public async Task StepAsync_OtherLanguageToken_IsInvalidRequest()
     {
-        // Piet language tag (2) and Funge language tag (3) tokens must
-        // be rejected as a language mismatch, not as malformed.
-        foreach (var tag in new byte[] { 2, 3 })
+        // Piet and Funge tokens must be rejected as a language
+        // mismatch, not as malformed.
+        foreach (var language in new[] { StateTokenLanguage.Piet, StateTokenLanguage.Funge })
         {
-            var token = StateTokenFormat.Encode(tag, sourceEmbedded: true, [1, 2, 3]);
+            var token = StateTokenFormat.Encode(language, sourceEmbedded: true, [1, 2, 3]);
             var result = await BrainfuckMcpTools.StepAsync(state: token, advanceSteps: 10);
             await Assert.That(result.Status).IsEqualTo("invalid_request");
             await Assert.That(result.Error ?? string.Empty).Contains("different language");
@@ -439,7 +440,7 @@ public class StateTokenTests
         writer.WriteSigned(1);
         writer.WriteUnsigned(0);
         writer.WriteBytes([0]);
-        var token = StateTokenFormat.Encode(1, sourceEmbedded: true, writer.ToArray());
+        var token = StateTokenFormat.Encode(StateTokenLanguage.Brainfuck, sourceEmbedded: true, writer.ToArray());
         var result = await BrainfuckMcpTools.StepAsync(state: token, advanceSteps: 1);
         await Assert.That(result.Status).IsEqualTo("invalid_request");
         await Assert.That(result.Error ?? string.Empty).Contains("size limit");

@@ -1,4 +1,4 @@
-﻿using Esolang.Brainfuck.Processor;
+﻿using Esolang.Processor;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -741,12 +741,12 @@ public class BrainfuckMcpToolsTests
             await Assert.That(tamperedStructured.GetProperty("error").GetString() ?? string.Empty)
                 .Contains("malformed");
 
-            // A token for another language (Piet tag 2) is rejected distinctly.
+            // A token for another language (Piet) is rejected distinctly.
             var otherLanguageResult = await client.CallToolAsync(
                 "brainfuck_step",
                 new Dictionary<string, object?>
                 {
-                    ["state"] = StateTokenFormat.Encode(2, sourceEmbedded: true, [1, 2, 3]),
+                    ["state"] = StateTokenFormat.Encode(StateTokenLanguage.Piet, sourceEmbedded: true, [1, 2, 3]),
                     ["advanceSteps"] = 100,
                 },
                 cancellationToken: cancellation.Token);
