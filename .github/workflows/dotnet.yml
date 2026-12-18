@@ -114,9 +114,15 @@ jobs:
         rm -rf .artifacts/tool-e2e
         mkdir -p .artifacts/tool-e2e
 
-        dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r "$rid" -p:ToolPackageRuntimeIdentifiers= -o .artifacts/tool-e2e
+        # Pack the same three shapes the release publishes: the RID-specific
+        # Native AOT package for this runner, the portable `any` fallback,
+        # and the top-level pointer package that lists them. Installing the
+        # pointer must select the RID package, not `any`.
+        dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r "$rid" -o .artifacts/tool-e2e
+        dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r any -p:PublishAot=false -o .artifacts/tool-e2e
+        dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -p:CreateRidSpecificToolPackages=false -p:IncludeSymbols=false -o .artifacts/tool-e2e
 
-        nupkg_path=$(find .artifacts/tool-e2e -maxdepth 1 -type f -name "dotnet-brainfuck.*.nupkg" ! -name "*.snupkg" | head -n 1)
+        nupkg_path=$(find .artifacts/tool-e2e -maxdepth 1 -type f -name "dotnet-brainfuck.[0-9]*.nupkg" ! -name "*.snupkg" | head -n 1)
         if [ -z "$nupkg_path" ]; then
           echo "Failed to find dotnet-brainfuck nupkg in .artifacts/tool-e2e"
           exit 1
@@ -127,9 +133,31 @@ jobs:
         echo "Detected tool version: $tool_version"
 
         dotnet new tool-manifest --force
+        # Install into an isolated NuGet global packages folder so the
+        # selection check below cannot be fooled by a cached package.
+        nuget_packages="$PWD/.artifacts/tool-e2e/nuget-packages"
+        if command -v cygpath > /dev/null 2>&1; then
+          export NUGET_PACKAGES="$(cygpath -w "$nuget_packages")"
+        else
+          export NUGET_PACKAGES="$nuget_packages"
+        fi
+        # --source (not --add-source) so the locally packed pointer package
+        # is installed even when the same version exists on NuGet.org.
         dotnet tool install dotnet-brainfuck \
-          --add-source .artifacts/tool-e2e \
+          --source .artifacts/tool-e2e \
           --version "$tool_version"
+
+        # A local (manifest) tool install resolves through the NuGet global
+        # packages folder, so the selected RID package appearing there (and
+        # dotnet-brainfuck.any not appearing) proves the pointer resolved
+        # to the RID package.
+        selected=$(find "$nuget_packages/dotnet-brainfuck.$rid" -maxdepth 1 -type d -iname "$tool_version" 2> /dev/null || true)
+        if [ -z "$selected" ] || [ -d "$nuget_packages/dotnet-brainfuck.any" ]; then
+          echo "Pointer package did not select the $rid RID package:"
+          ls "$nuget_packages" | grep -i brainfuck || true
+          exit 1
+        fi
+        echo "Selected RID package: dotnet-brainfuck.$rid $tool_version"
 
         dotnet tool run dotnet-brainfuck -- --help
         output1=$(dotnet tool run dotnet-brainfuck -- "++++++[>++++++++<-]++++++++++[>.+<-]")
@@ -218,10 +246,34 @@ jobs:
         dotnet pack Generator/Esolang.Brainfuck.Generator.csproj -o artifacts/
         dotnet pack Parser/Esolang.Brainfuck.Parser.csproj -o artifacts/
         dotnet pack Processor/Esolang.Brainfuck.Processor.csproj -o artifacts/
-        dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -p:ToolPackageRuntimeIdentifiers= -o artifacts/
+        # Pointer packages exactly as the release workflow packs them
+        # (-c Release --no-build after a Release build), so that path is
+        # exercised on every PR instead of first at tag time.
+        dotnet build Interpreter/Esolang.Brainfuck.Interpreter.csproj -c Release
+        dotnet build Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -c Release
+        dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -c Release --no-build -p:CreateRidSpecificToolPackages=false -p:IncludeSymbols=false -o artifacts/pointer/
         dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -p:PublishAot=false -p:ToolPackageRuntimeIdentifiers="" -o artifacts/
-        dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -p:ToolPackageRuntimeIdentifiers= -o artifacts/
+        dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -c Release --no-build -p:CreateRidSpecificToolPackages=false -p:IncludeSymbols=false -o artifacts/pointer/
         dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -p:PublishAot=false -p:ToolPackageRuntimeIdentifiers="" -o artifacts/
+        for pkg in artifacts/pointer/*.nupkg; do
+          echo "Pointer package: $pkg"
+          settings=$(unzip -p "$pkg" tools/any/any/DotnetToolSettings.xml)
+          grep -q RuntimeIdentifierPackages <<<"$settings"
+          if grep -q EntryPoint <<<"$settings"; then
+            echo "$pkg has an EntryPoint, so it is not a pointer package"
+            exit 1
+          fi
+          listing=$(unzip -l "$pkg")
+          if grep -Eq 'tools/net[0-9]' <<<"$listing"; then
+            echo "$pkg contains implementation files, so it is not a pointer package"
+            exit 1
+          fi
+        done
+        mcp_pointer=$(ls artifacts/pointer/dotnet-brainfuck-mcp.[0-9]*.nupkg)
+        server_json=$(unzip -p "$mcp_pointer" .mcp/server.json)
+        jq -e . <<<"$server_json" > /dev/null
+        nuspec=$(unzip -p "$mcp_pointer" dotnet-brainfuck-mcp.nuspec)
+        grep -qF '<packageType name="McpServer" />' <<<"$nuspec"
       
     - uses: actions/upload-artifact@v7
       if: ${{ matrix.os == 'ubuntu-latest' }}

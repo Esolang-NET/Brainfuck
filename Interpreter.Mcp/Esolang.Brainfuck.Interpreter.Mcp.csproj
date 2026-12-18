@@ -18,7 +18,14 @@
     <StripSymbols>true</StripSymbols>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <VerifyReferenceAotCompatibility>false</VerifyReferenceAotCompatibility>
-    <PublishAot Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'any'">true</PublishAot>
+    <!-- PublishAot is unconditional so that a RID-less `dotnet pack` produces the
+         top-level pointer package listing ToolPackageRuntimeIdentifiers, which
+         `dotnet tool install` / `dnx` resolve to the matching RID package (or the
+         portable `any` package on unlisted platforms). RID packs are Native AOT;
+         the `any` pack passes -p:PublishAot=false, and the pointer pack in
+         release.yml passes -p:CreateRidSpecificToolPackages=false because each
+         RID package is packed separately on its own OS. -->
+    <PublishAot>true</PublishAot>
     <ToolPackageRuntimeIdentifiers>win-x64;linux-x64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
   </PropertyGroup>
 
