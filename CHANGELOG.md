@@ -6,6 +6,15 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `Esolang.Brainfuck.Generator`: added BF0012 (Hidden), the output-side counterpart of BF0009, reported when the Brainfuck source contains no output command (`.`) but the method provides a `TextWriter`/`PipeWriter` parameter, which is then simply left unused. Output-related return types without an output command remain an intentional signature (null/empty result) and are not reported.
+
+### Changed
+
+- `Esolang.Brainfuck.Generator`: BF0007/BF0008 (the source requires output/input but the method provides no output/input mechanism) are now errors instead of hidden diagnostics, and the generator emits the throwing error stub for them. Previously the method body was emitted anyway with an empty variable name for the absent reader/writer, so the consumer build failed with syntax errors (CS1001/CS1525) in generated code and no visible diagnostic pointing at the signature.
+- `Esolang.Brainfuck.Generator`: the BF0010 language-version threshold is now C# 9.0 instead of C# 8.0. The generated code has always required C# 9.0 — the emitted implementation is an extended partial method (accessibility modifier, non-void returns) and loops use the `is not` pattern — so C# 8.0 projects now get the warning instead of unexplained CS8400 errors in generated code.
+
 ## [4.0.0] - 2026-12-18
 
 This is the stable 4.0.0 release, consolidating the changes developed during the 4.0.0 prerelease line (tracked against the shared Abstractions alphas, up to 4.0.0-alpha.4); see the 4.0.0-alpha.2 section below for the step events (`emitStepEvents`) introduced since 3.2.2, and this section for the step execution, state tokens, and other changes since then.

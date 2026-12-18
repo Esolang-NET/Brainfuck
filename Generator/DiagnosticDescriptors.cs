@@ -83,7 +83,7 @@ public static class DiagnosticDescriptors
         title: "Required output interface not provided",
         messageFormat: "The Brainfuck source requires output, but the method does not provide an output mechanism",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Hidden,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     /// <summary>
@@ -94,7 +94,7 @@ public static class DiagnosticDescriptors
         title: "Required input interface not provided",
         messageFormat: "The Brainfuck source requires input, but the method does not provide an input mechanism",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Hidden,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     /// <summary>
@@ -114,7 +114,7 @@ public static class DiagnosticDescriptors
     public static readonly DiagnosticDescriptor LanguageVersionTooLow = new(
         id: "BF0010",
         title: "Language version may be too low",
-        messageFormat: "The method '{0}' may require C# 8.0 or later, but the current language version is '{1}'",
+        messageFormat: "The method '{0}' may require C# 9.0 or later, but the current language version is '{1}'",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -128,5 +128,16 @@ public static class DiagnosticDescriptors
         messageFormat: "The method '{0}' must be declared as 'partial'",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BF0012: Output interface provided but not required.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UnusedOutputParameter = new(
+        id: "BF0012",
+        title: "Output interface provided but not required",
+        messageFormat: "The Brainfuck source does not require output, but the method provides an output parameter of type '{0}'",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Hidden,
         isEnabledByDefault: true);
 }
