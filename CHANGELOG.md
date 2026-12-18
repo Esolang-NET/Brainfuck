@@ -8,6 +8,7 @@ The format is based on Keep a Changelog.
 
 ### Changed
 
+- `dotnet-brainfuck` / `dotnet-brainfuck-mcp`: the top-level NuGet packages are now RID pointer packages (no implementation, only a `DotnetToolSettings.xml` listing the RID packages), so `dotnet tool install` and `dnx` automatically download the matching Native AOT package (`win-x64` / `linux-x64` / `osx-x64` / `osx-arm64`) instead of the portable DLL build, falling back to the framework-dependent `any` package on unlisted platforms. The MCP pointer package keeps the `McpServer` package type and `.mcp/server.json` for MCP Registry validation. The release workflow verifies the pointer shape and that every pointed-at RID package exists before staging, and CI's tool E2E now installs through the pointer and asserts the runner's RID package was selected.
 - CI: the release workflow now extracts the standalone Native AOT executables for `dotnet-brainfuck` and `dotnet-brainfuck-mcp` (win-x64, linux-x64, osx-x64, osx-arm64) from the RID-specific tool packages and uploads them to the GitHub Release as `dotnet-brainfuck[-mcp]-<tag>-<rid>[.exe]`, instead of adding them by hand after the release (as was done for v4.0.0).
 
 ## [4.0.0] - 2026-12-18

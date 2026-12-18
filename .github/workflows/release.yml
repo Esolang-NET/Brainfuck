@@ -70,9 +70,18 @@ jobs:
           sudo apt-get install -y clang zlib1g-dev
 
       - name: Pack
+        shell: bash
         run: |
-          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
-          dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
+          set -euo pipefail
+          # The portable `any` package is framework-dependent, so it is the
+          # one RID pack that must not be Native AOT (PublishAot is
+          # unconditional in the tool projects; see the csproj comment).
+          extra=()
+          if [ "${{ matrix.rid }}" = "any" ]; then
+            extra=(-p:PublishAot=false)
+          fi
+          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true ${extra[@]+"${extra[@]}"}
+          dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true ${extra[@]+"${extra[@]}"}
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
@@ -177,20 +186,85 @@ jobs:
       - name: Test
         run: dotnet test --configuration Release --no-build --verbosity normal
 
-      - name: Pack Libraries
+      # The top-level tool packages are RID pointer packages: they carry no
+      # implementation, only tools/any/any/DotnetToolSettings.xml listing the
+      # RID packages in ToolPackageRuntimeIdentifiers, so `dotnet tool
+      # install` / `dnx` download the matching Native AOT package (or the
+      # portable `any` package on unlisted platforms). The RID packages
+      # themselves come from the build-aot matrix (each packed on its own
+      # OS), so the inner RID builds a RID-less pack would otherwise start
+      # for the host RID are suppressed. IncludeSymbols=false because a
+      # pointer package has no assemblies and its .snupkg would be empty
+      # (NU5017).
+      - name: Pack pointer and library packages
         run: |
-          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -c Release -o artifacts/meta --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
-          dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -c Release -o artifacts/meta --no-build -p:ToolPackageRuntimeIdentifiers="" -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -c Release -o artifacts/meta --no-build -p:CreateRidSpecificToolPackages=false -p:IncludeSymbols=false -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -c Release -o artifacts/meta --no-build -p:CreateRidSpecificToolPackages=false -p:IncludeSymbols=false -p:ContinuousIntegrationBuild=true
           dotnet pack Generator/Esolang.Brainfuck.Generator.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
           dotnet pack Parser/Esolang.Brainfuck.Parser.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
           dotnet pack Processor/Esolang.Brainfuck.Processor.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+
+      # Fail before staging if a top-level package is not a pointer package
+      # (e.g. an SDK change to the pack properties above), if any RID
+      # package it points at is missing (installing on that RID would fail
+      # rather than fall back to `any`), or if the MCP pointer lost the
+      # .mcp/server.json / McpServer package type the MCP Registry checks.
+      - name: Verify pointer packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for tool in dotnet-brainfuck dotnet-brainfuck-mcp; do
+            pkgs=(artifacts/meta/"${tool}".[0-9]*.nupkg)
+            if [ "${#pkgs[@]}" -ne 1 ]; then
+              echo "::error::Expected exactly one pointer package for ${tool}, found ${#pkgs[@]}: ${pkgs[*]:-none}"
+              exit 1
+            fi
+            pkg="${pkgs[0]}"
+            settings=$(unzip -p "$pkg" tools/any/any/DotnetToolSettings.xml)
+            if grep -q 'EntryPoint' <<<"$settings"; then
+              echo "::error::${pkg} has an EntryPoint, so it is not a pointer package"
+              exit 1
+            fi
+            listing=$(unzip -l "$pkg")
+            if grep -Eq 'tools/net[0-9]' <<<"$listing"; then
+              echo "::error::${pkg} contains implementation files, so it is not a pointer package"
+              exit 1
+            fi
+            for rid in win-x64 linux-x64 osx-x64 osx-arm64 any; do
+              if ! grep -qF "RuntimeIdentifier=\"${rid}\" Id=\"${tool}.${rid}\"" <<<"$settings"; then
+                echo "::error::${pkg} does not point at ${tool}.${rid}"
+                exit 1
+              fi
+            done
+            # Every package the pointer names (not just the five RIDs above,
+            # in case ToolPackageRuntimeIdentifiers grows) must be present
+            # at the pointer's own version.
+            version=$(basename "$pkg")
+            version=${version#"${tool}".}
+            version=${version%.nupkg}
+            pointed_ids=$(grep -o 'Id="[^"]*"' <<<"$settings" | sed 's/^Id="//; s/"$//')
+            for id in $pointed_ids; do
+              if [ ! -f "artifacts/aot/${id}.${version}.nupkg" ]; then
+                echo "::error::${pkg} points at ${id} ${version}, but artifacts/aot/${id}.${version}.nupkg is missing"
+                exit 1
+              fi
+            done
+            echo "Verified pointer package $pkg"
+          done
+          mcp_pkgs=(artifacts/meta/dotnet-brainfuck-mcp.[0-9]*.nupkg)
+          server_json=$(unzip -p "${mcp_pkgs[0]}" .mcp/server.json)
+          jq -e . <<<"$server_json" > /dev/null
+          nuspec=$(unzip -p "${mcp_pkgs[0]}" dotnet-brainfuck-mcp.nuspec)
+          grep -qF '<packageType name="DotnetTool" />' <<<"$nuspec"
+          grep -qF '<packageType name="McpServer" />' <<<"$nuspec"
+          echo "Verified MCP Registry marker in ${mcp_pkgs[0]}"
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             artifacts/meta/*.nupkg
-            artifacts/meta/*.snupkg
             artifacts/nuget/*.nupkg
             artifacts/nuget/*.snupkg
             artifacts/executables/*
@@ -223,7 +297,9 @@ jobs:
           # 1. RID-specific AOT packages (win-x64, linux-x64, osx-*, etc.) without symbols
           #    (RID-specific AOT packages contain native binaries and have no valid snupkg)
           # 2. any/portable package (with auto-detected sibling snupkg)
-          # 3. no-RID meta packages (the main dotnet-brainfuck / dotnet-brainfuck-mcp tool entry points)
+          # 3. top-level pointer packages (dotnet-brainfuck / dotnet-brainfuck-mcp;
+          #    no symbols, and staged last among the tool packages so every RID
+          #    package they point at is already in the staging group)
           # 4. Library packages (Generator, Parser, Processor; with auto-detected sibling snupkgs)
           for pkg in artifacts/aot/*.nupkg; do
             [[ "$pkg" =~ \.(win|linux|osx|freebsd|android|ios)- ]] || continue
@@ -234,7 +310,7 @@ jobs:
             stage_nupkg "$pkg"
           done
           for pkg in artifacts/meta/*.nupkg; do
-            stage_nupkg "$pkg"
+            stage_nupkg "$pkg" --no-symbols
           done
           for pkg in artifacts/nuget/*.nupkg; do
             stage_nupkg "$pkg"
@@ -266,7 +342,7 @@ jobs:
 
           lib_assets=(artifacts/nuget/*.nupkg artifacts/nuget/*.snupkg)
 
-          aot_all=(artifacts/aot/*.nupkg artifacts/aot/*.snupkg artifacts/meta/*.nupkg artifacts/meta/*.snupkg)
+          aot_all=(artifacts/aot/*.nupkg artifacts/aot/*.snupkg artifacts/meta/*.nupkg)
           aot_others=()
           aot_any=()
           for f in "${aot_all[@]}"; do
@@ -283,7 +359,7 @@ jobs:
             exit 1
           fi
 
-          # Order: standalone executables → native RID packages → library packages → any/portable package
+          # Order: standalone executables → native RID and pointer packages → library packages → any/portable package
           upload_files=("${exec_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
 
           prerelease_flag=""

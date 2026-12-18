@@ -100,9 +100,18 @@ jobs:
           sudo apt-get install -y clang zlib1g-dev
 
       - name: Pack
+        shell: bash
         run: |
-          dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/
-          dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/
+          set -euo pipefail
+          # The portable `any` package is framework-dependent, so it is the
+          # one RID pack that must not be Native AOT (PublishAot is
+          # unconditional in the tool projects; see the csproj comment).
+          extra=()
+          if [ "${{ matrix.rid }}" = "any" ]; then
+            extra=(-p:PublishAot=false)
+          fi
+          dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/ ${extra[@]+"${extra[@]}"}
+          dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ ${extra[@]+"${extra[@]}"}
 
       - name: Upload Artifact (CI)
         uses: actions/upload-artifact@v7
