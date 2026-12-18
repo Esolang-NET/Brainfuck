@@ -125,6 +125,49 @@ jobs:
           pattern: 'nupkg-*'
           merge-multiple: true
 
+      # Standalone Native AOT executables for the GitHub Release, extracted
+      # from the RID-specific tool packages (tools/any/<rid>/<tool>[.exe]) so
+      # they are byte-identical to what `dotnet tool install` would unpack.
+      # Runs before staging/publishing so a missing or malformed package
+      # fails the release before anything is pushed.
+      - name: Extract standalone executables
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          # The tag becomes part of the asset file names (and, in later
+          # steps, the staging group and release name), so reject anything
+          # that is not a plain version tag — e.g. a workflow_dispatch
+          # input of "refs/tags/v4.0.0" or a branch name — before staging.
+          if [[ ! "$tag" =~ ^v[0-9][^/[:space:]]*$ ]]; then
+            echo "::error::Release tag must look like v<version>, got: $tag"
+            exit 1
+          fi
+          shopt -s nullglob
+          mkdir -p artifacts/executables
+          for tool in dotnet-brainfuck dotnet-brainfuck-mcp; do
+            for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+              pkgs=(artifacts/aot/"${tool}.${rid}".*.nupkg)
+              if [ "${#pkgs[@]}" -ne 1 ]; then
+                echo "::error::Expected exactly one ${tool}.${rid}.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
+                exit 1
+              fi
+              ext=""
+              if [ "$rid" = "win-x64" ]; then ext=".exe"; fi
+              dest="artifacts/executables/${tool}-${tag}-${rid}${ext}"
+              unzip -p "${pkgs[0]}" "tools/any/${rid}/${tool}${ext}" > "$dest"
+              if [ ! -s "$dest" ]; then
+                echo "::error::Extracted executable is empty: $dest (from ${pkgs[0]})"
+                exit 1
+              fi
+              if [ -z "$ext" ]; then chmod +x "$dest"; fi
+              echo "Extracted $dest from ${pkgs[0]}"
+            done
+          done
+          ls -l artifacts/executables
+
       - name: Restore
         run: dotnet restore
 
@@ -150,6 +193,7 @@ jobs:
             artifacts/meta/*.snupkg
             artifacts/nuget/*.nupkg
             artifacts/nuget/*.snupkg
+            artifacts/executables/*
 
       - name: NuGet login
         id: nuget-login
@@ -160,10 +204,11 @@ jobs:
       - name: Stage packages to NuGet.org
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          tag="$RELEASE_TAG"
           shopt -s nullglob
           stage_nupkg() {
             local pkg="$1"
@@ -212,10 +257,11 @@ jobs:
       - name: Create GitHub Release and Upload Assets
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          tag="$RELEASE_TAG"
           shopt -s nullglob
 
           lib_assets=(artifacts/nuget/*.nupkg artifacts/nuget/*.snupkg)
@@ -231,8 +277,14 @@ jobs:
             fi
           done
 
-          # Order: native RID packages → library packages → any/portable package
-          upload_files=("${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
+          exec_assets=(artifacts/executables/*)
+          if [ "${#exec_assets[@]}" -ne 8 ]; then
+            echo "::error::Expected 8 standalone executables, found ${#exec_assets[@]}: ${exec_assets[*]:-none}"
+            exit 1
+          fi
+
+          # Order: standalone executables → native RID packages → library packages → any/portable package
+          upload_files=("${exec_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
 
           prerelease_flag=""
           if [[ "$tag" == *-* ]]; then
