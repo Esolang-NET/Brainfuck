@@ -6,8 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-18
+
 ### Changed
 
+- Version set to `4.0.1`. The `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies remain at `4.0.0`.
 - `dotnet-brainfuck` / `dotnet-brainfuck-mcp`: the top-level NuGet packages are now RID pointer packages (no implementation, only a `DotnetToolSettings.xml` listing the RID packages), so `dotnet tool install` and `dnx` automatically download the matching Native AOT package (`win-x64` / `linux-x64` / `osx-x64` / `osx-arm64`) instead of the portable DLL build, falling back to the framework-dependent `any` package on unlisted platforms. The MCP pointer package keeps the `McpServer` package type and `.mcp/server.json` for MCP Registry validation. The release workflow verifies the pointer shape and that every pointed-at RID package exists before staging, and CI's tool E2E now installs through the pointer and asserts the runner's RID package was selected.
 - CI: the release workflow now extracts the standalone Native AOT executables for `dotnet-brainfuck` and `dotnet-brainfuck-mcp` (win-x64, linux-x64, osx-x64, osx-arm64) from the RID-specific tool packages and uploads them to the GitHub Release as `dotnet-brainfuck[-mcp]-<tag>-<rid>[.exe]`, instead of adding them by hand after the release (as was done for v4.0.0).
 
@@ -251,7 +254,8 @@ This is the stable 4.0.0 release, consolidating the changes developed during the
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.1...HEAD
+[4.0.1]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0
 [4.0.0-alpha.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0-alpha.2
 [3.2.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.1...v3.2.2
