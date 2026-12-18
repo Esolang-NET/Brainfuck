@@ -25,26 +25,64 @@ public class UtilsAndNestableSequenceTests
             namespace T;
             public partial class GenericType<T1> {}
             public interface IAny {}
+            public interface IVariant<out T, in U> {}
+            public partial class GenericOuter<T>
+            {
+                public partial class Inner {}
+                public partial class InnerGeneric<U> {}
+            }
             public readonly ref struct RefStructType {}
             public record RecType(int X);
+            public readonly record struct RecStructType(int X);
+            public static partial class StaticType {}
+            public abstract partial class AbstractType {}
+            internal partial class InternalType {}
             public delegate void DAny();
             """);
 
         var genericType = compilation.GetTypeByMetadataName("T.GenericType`1")!;
         var interfaceType = compilation.GetTypeByMetadataName("T.IAny")!;
+        var variantInterfaceType = compilation.GetTypeByMetadataName("T.IVariant`2")!;
+        var nestedInnerType = compilation.GetTypeByMetadataName("T.GenericOuter`1+Inner")!;
+        var nestedInnerGenericType = compilation.GetTypeByMetadataName("T.GenericOuter`1+InnerGeneric`1")!;
         var refStructType = compilation.GetTypeByMetadataName("T.RefStructType")!;
         var recordType = compilation.GetTypeByMetadataName("T.RecType")!;
+        var recordStructType = compilation.GetTypeByMetadataName("T.RecStructType")!;
+        var staticType = compilation.GetTypeByMetadataName("T.StaticType")!;
+        var abstractType = compilation.GetTypeByMetadataName("T.AbstractType")!;
+        var internalType = compilation.GetTypeByMetadataName("T.InternalType")!;
         var delegateType = compilation.GetTypeByMetadataName("T.DAny")!;
 
         var genericDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(genericType, isPartial: true);
         var interfaceDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(interfaceType, isPartial: true);
+        var variantInterfaceDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(variantInterfaceType, isPartial: true);
+        var nestedInnerDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(nestedInnerType, isPartial: true);
+        var nestedInnerGenericDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(nestedInnerGenericType, isPartial: true);
         var refStructDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(refStructType, isPartial: false);
         var recordDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(recordType, isPartial: true);
+        var recordStructDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(recordStructType, isPartial: true);
+        var staticDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(staticType, isPartial: true);
+        var abstractDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(abstractType, isPartial: true);
+        var internalDecl = Utils.ToTypeDeclarationBeforeOpeningBrace(internalType, isPartial: true);
 
-        await Assert.That(genericDecl).IsEqualTo("public partial class GenericType<T1>");
-        await Assert.That(interfaceDecl).IsEqualTo("public partial interface IAny");
-        await Assert.That(refStructDecl).IsEqualTo("public readonly ref struct RefStructType");
-        await Assert.That(recordDecl).IsEqualTo("public partial record class RecType");
+        await Assert.That(genericDecl).IsEqualTo("partial class GenericType<T1>");
+        await Assert.That(interfaceDecl).IsEqualTo("partial interface IAny");
+        // Variance modifiers must agree across partial interface parts.
+        await Assert.That(variantInterfaceDecl).IsEqualTo("partial interface IVariant<out T,in U>");
+        // A non-generic type nested in a generic type declares no type
+        // parameters of its own, so no (empty) "<>" list is emitted.
+        await Assert.That(nestedInnerDecl).IsEqualTo("partial class Inner");
+        await Assert.That(nestedInnerGenericDecl).IsEqualTo("partial class InnerGeneric<U>");
+        await Assert.That(refStructDecl).IsEqualTo("readonly ref struct RefStructType");
+        // "record" without "class": the "record class" syntax requires
+        // C# 10, while generated code only requires C# 9 (BF0010).
+        await Assert.That(recordDecl).IsEqualTo("partial record RecType");
+        // The record/struct kind (record, readonly, ref) is kept;
+        // accessibility, static, and abstract are not copied.
+        await Assert.That(recordStructDecl).IsEqualTo("readonly partial record struct RecStructType");
+        await Assert.That(staticDecl).IsEqualTo("partial class StaticType");
+        await Assert.That(abstractDecl).IsEqualTo("partial class AbstractType");
+        await Assert.That(internalDecl).IsEqualTo("partial class InternalType");
 
         try
         {
@@ -75,7 +113,7 @@ public class UtilsAndNestableSequenceTests
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("T.Outer+Inner")!.GetMembers("M").Single();
         var (opening, closing) = Utils.GenerateOpeningClosingTypeDefinitionCode(method);
 
-        await Assert.That(opening).IsEqualTo("namespace T { public partial class Outer { public partial class Inner {");
+        await Assert.That(opening).IsEqualTo("namespace T { partial class Outer { partial class Inner {");
         await Assert.That(closing).IsEqualTo("}}}");
     }
 
@@ -93,7 +131,7 @@ public class UtilsAndNestableSequenceTests
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("M").Single();
         var (opening, closing) = Utils.GenerateOpeningClosingTypeDefinitionCode(method);
 
-        await Assert.That(opening).IsEqualTo("public partial class C {");
+        await Assert.That(opening).IsEqualTo("partial class C {");
         await Assert.That(closing).IsEqualTo("}");
     }
 

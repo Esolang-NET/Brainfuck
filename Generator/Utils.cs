@@ -1,5 +1,4 @@
 ﻿using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using System.Text;
 
 namespace Esolang.Brainfuck.Generator;
@@ -18,25 +17,37 @@ public static class Utils
             .Replace("<", "_")
             .Replace(">", "_");
 
-    /// <summary>Gets a type declaration string such as <c>"static partial class&lt;T&gt;"</c>.</summary>
+    /// <summary>
+    /// Gets a type declaration string such as <c>"partial class C&lt;T&gt;"</c> for the
+    /// generated partial part of a containing type. Accessibility, <c>static</c>,
+    /// <c>abstract</c>, and <c>sealed</c> are omitted, so this is not a
+    /// standalone declaration of the type even when <paramref name="isPartial"/> is
+    /// <see langword="false"/>.
+    /// </summary>
     public static string ToTypeDeclarationBeforeOpeningBrace(INamedTypeSymbol namedTypeSymbol, bool isPartial)
     {
         if (!namedTypeSymbol.IsType) { throw new NotSupportedException(); }
 
+        // Accessibility, abstract, static, and sealed are deliberately not
+        // copied (matching the Piet/Funge generators): a partial declaration
+        // that omits them merges with the user's declaration, which carries
+        // the real modifiers. The record/struct kind (record, readonly, ref)
+        // is kept so the generated part declares the same kind of type.
         var result = new StringBuilder();
-        result.Append(SyntaxFacts.GetText(namedTypeSymbol.DeclaredAccessibility));
-        result.Append(' ');
-        if (namedTypeSymbol.IsAbstract && namedTypeSymbol.TypeKind != TypeKind.Interface) { result.Append("abstract "); }
-        if (namedTypeSymbol.IsStatic) { result.Append("static "); }
         if (namedTypeSymbol.IsReadOnly) { result.Append("readonly "); }
         if (namedTypeSymbol.IsRefLikeType) { result.Append("ref "); }
         if (isPartial) { result.Append("partial "); }
-        if (namedTypeSymbol.IsRecord) { result.Append("record "); }
 
+        // "record" without "class" for record classes (as in the Piet/Funge
+        // generators): the "record class" syntax requires C# 10, while the
+        // generated code only requires C# 9 (see BF0010), and the short form
+        // merges with a "partial record class" declaration as well.
         var typeKind = namedTypeSymbol.TypeKind switch
         {
+            TypeKind.Class when namedTypeSymbol.IsRecord => "record",
             TypeKind.Class => "class",
             TypeKind.Interface => "interface",
+            TypeKind.Struct when namedTypeSymbol.IsRecord => "record struct",
             TypeKind.Struct => "struct",
             _ => throw new ArgumentException($"Unknwon {nameof(namedTypeSymbol.TypeKind)}: {namedTypeSymbol.TypeKind}", nameof(namedTypeSymbol)),
         };
@@ -44,17 +55,23 @@ public static class Utils
         result.Append(' ');
         result.Append(namedTypeSymbol.Name);
 
-        if (namedTypeSymbol.IsGenericType)
+        // Arity, not IsGenericType: a non-generic type nested in a generic
+        // type is "generic" (IsGenericType) but declares no type parameters
+        // of its own, so it must not get an (empty) "<>" list. Variance
+        // modifiers are part of an interface declaration and must agree
+        // across partial parts (CS1067), so they are copied.
+        if (namedTypeSymbol.Arity > 0)
         {
             result.Append('<');
-            result.Append(string.Join(",", namedTypeSymbol.TypeParameters));
+            result.Append(string.Join(",", namedTypeSymbol.TypeParameters.Select(parameter =>
+                (parameter.Variance switch { VarianceKind.Out => "out ", VarianceKind.In => "in ", _ => "" }) + parameter.Name)));
             result.Append('>');
         }
 
         return result.ToString();
     }
 
-    /// <summary>Gets a string pair such as <c>("namespace N { public partial class C {", "}}")</c>.</summary>
+    /// <summary>Gets a string pair such as <c>("namespace N { partial class C {", "}}")</c>.</summary>
     public static (string CodeForOpeningDefinition, string CodeForClosingDefinition) GenerateOpeningClosingTypeDefinitionCode(IMethodSymbol methodSymbol)
     {
         var openingDefinitionCode = new StringBuilder();

@@ -188,7 +188,7 @@ Use when the consumer needs raw bytes and controls text decoding.
 - Use at most one logger parameter (`ILogger` / `ILogger<T>`); see Logger Support below for the other places a logger can come from.
 - If source contains `,`, one input parameter (`string`, `PipeReader`, or `TextReader`) is required.
 - If source contains `.`, one output target is required: a string return (`string` / `string?` / `Task<string>` / `Task<string?>` / `ValueTask<string>` / `ValueTask<string?>`), `IEnumerable<byte>`, `IAsyncEnumerable<byte>`, `PipeWriter`, or `TextWriter`.
-- If source does not contain `.`, output-related signatures are still valid and produce no output.
+- If source does not contain `.`, output-related signatures are still valid and produce no output; an unused `PipeWriter`/`TextWriter` parameter produces BF0012 (Hidden).
 - If source does not contain `,`, input parameters are still accepted but produce BF0009 (Hidden).
 
 ## UseConsole Sample Run
@@ -307,11 +307,12 @@ the generator.
 | [BF0004](Rules/BF0004.md) | Duplicate unsupported parameter pattern. |
 | [BF0005](Rules/BF0005.md) | Unsupported input parameter combination (`string` / `PipeReader` / `TextReader` mixed use). |
 | [BF0006](Rules/BF0006.md) | Unsupported parameter and return type combination. |
-| [BF0007](Rules/BF0007.md) | Source requires output interface (string return including nullable forms, byte sequence return, or `PipeWriter`/`TextWriter` parameter). |
-| [BF0008](Rules/BF0008.md) | Source requires input interface (`string`/`PipeReader`/`TextReader` parameter). |
+| [BF0007](Rules/BF0007.md) | Source requires output interface (string return including nullable forms, byte sequence return, or `PipeWriter`/`TextWriter` parameter) (Error). |
+| [BF0008](Rules/BF0008.md) | Source requires input interface (`string`/`PipeReader`/`TextReader` parameter) (Error). |
 | [BF0009](Rules/BF0009.md) | Input parameter provided but source does not contain the input command (Hidden). |
-| [BF0010](Rules/BF0010.md) | Language version too low. |
+| [BF0010](Rules/BF0010.md) | Language version too low (generated code requires C# 9.0 or later). |
 | [BF0011](Rules/BF0011.md) | Method must be partial. |
+| [BF0012](Rules/BF0012.md) | Output parameter provided but source does not contain the output command (Hidden). |
 
 ## See also
 

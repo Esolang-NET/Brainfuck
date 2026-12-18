@@ -548,14 +548,26 @@ public class MethodGeneratorTests
             yield return DiagnosticsTest(["BF0008"], "8_5,", "System.Threading.Tasks.Task<string>", options: "#nullable disable");
             // BF0008: no input
             yield return DiagnosticsTest(["BF0008"], "8_6,", "System.Threading.Tasks.ValueTask<string>", options: "#nullable disable");
-            // BF0008: no input
-            yield return DiagnosticsTest(["BF0008"], "8_7,", "void", "System.IO.Pipelines.PipeWriter output");
-            // BF0008: no input
-            yield return DiagnosticsTest(["BF0008"], "8_8,", "void", "System.IO.TextWriter output");
+            // BF0008: no input (the writer is also unused: BF0012)
+            yield return DiagnosticsTest(["BF0012", "BF0008"], "8_7,", "void", "System.IO.Pipelines.PipeWriter output");
+            // BF0008: no input (the writer is also unused: BF0012)
+            yield return DiagnosticsTest(["BF0012", "BF0008"], "8_8,", "void", "System.IO.TextWriter output");
             // BF0007: required output interface missing
             yield return DiagnosticsTest(["BF0007"], "1+.", "void");
             // BF0008: required input interface missing
             yield return DiagnosticsTest(["BF0008"], "1,", "void");
+            // BF0007 + BF0008: both interfaces missing
+            yield return DiagnosticsTest(["BF0007", "BF0008"], "1,.", "void");
+            // BF0012: unused output parameter PipeWriter (source no output)
+            yield return DiagnosticsTest(["BF0012"], "12_1+", "void", "System.IO.Pipelines.PipeWriter output");
+            // BF0012: unused output parameter TextWriter (source no output)
+            yield return DiagnosticsTest(["BF0012"], "12_2+", "void", "System.IO.TextWriter output");
+            // BF0012: unused output parameter PipeWriter? (nullable form)
+            yield return DiagnosticsTest(["BF0012"], "12_3+", "void", "System.IO.Pipelines.PipeWriter? output", options: "#nullable enable");
+            // BF0012: unused output parameter TextWriter? (nullable form)
+            yield return DiagnosticsTest(["BF0012"], "12_4+", "void", "System.IO.TextWriter? output", options: "#nullable enable");
+            // BF0009 + BF0012: unused input and output parameters
+            yield return DiagnosticsTest(["BF0009", "BF0012"], "12_5+", "void", "string input, System.IO.TextWriter output");
             // BF0005: duplicate parameter PipeReader and TextReader
             yield return DiagnosticsTest(["BF0005"], "5_5,", "void", "System.IO.Pipelines.PipeReader input1, System.IO.TextReader input2");
             // BF0006: duplicate return string and parameter TextWriter
@@ -591,6 +603,19 @@ public class MethodGeneratorTests
         {
             await Assert.That(diagnostics).IsNotEmpty().Because($"diagnostics is empty required {string.Join(", ", expected)}");
             await Assert.That(diagnostics.Select(v => v.Id)).IsEquivalentTo(expected, CollectionOrdering.Matching);
+            foreach (var diagnostic in diagnostics)
+            {
+                var expectedSeverity = diagnostic.Id switch
+                {
+                    // Unused input/output parameters are Hidden: the
+                    // generated method still compiles and runs.
+                    "BF0009" or "BF0012" => DiagnosticSeverity.Hidden,
+                    "BF0010" => DiagnosticSeverity.Warning,
+                    _ => DiagnosticSeverity.Error,
+                };
+                await Assert.That(diagnostic.Severity).IsEqualTo(expectedSeverity)
+                    .Because($"{diagnostic.Id} must be {expectedSeverity}");
+            }
             await Assert.That(outputCompilation.SyntaxTrees).Count().IsEqualTo(sourceCount);
         }
         catch (Exception e) when (e is TargetInvocationException or AssertionException)
@@ -656,6 +681,228 @@ public class MethodGeneratorTests
         }
     }
 
+    [Test]
+    public async Task RequiredInterfaceMissing_ReportsErrorAndErrorStubCompiles(CancellationToken CancellationToken)
+    {
+        // BF0007/BF0008 are errors: without an output/input mechanism
+        // the emitted body would embed an empty variable name and fail
+        // with syntax errors (CS1001/CS1525) instead of pointing at
+        // the missing interface. The generator must report the BF
+        // error and emit the throwing error stub, so the only errors
+        // in the output compilation are the BF diagnostics themselves.
+        var source = """
+        using Esolang.Brainfuck;
+        using System.Collections.Generic;
+        using System.Threading.Tasks;
+        namespace TestProject;
+        partial class TestClass
+        {
+            [GenerateBrainfuckMethod("+.")]
+            public static partial void NoOutput();
+
+            [GenerateBrainfuckMethod(",")]
+            public static partial void NoInput();
+
+            [GenerateBrainfuckMethod(",.")]
+            public static partial Task NoInputOrOutput();
+
+            [GenerateBrainfuckMethod("+.")]
+            public static partial int NoOutputInt();
+
+            [GenerateBrainfuckMethod(",")]
+            public static partial IEnumerable<byte> NoInputBytes();
+
+            [GenerateBrainfuckMethod(",")]
+            public static partial Task<string> NoInputTaskString();
+        }
+        """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            await Assert.That(diagnostics.Select(v => v.Id))
+                .IsEquivalentTo((string[])["BF0007", "BF0008", "BF0007", "BF0008", "BF0007", "BF0008", "BF0008"], CollectionOrdering.Matching);
+            await Assert.That(diagnostics.All(v => v.Severity == DiagnosticSeverity.Error)).IsTrue();
+            var compilationErrors = outputCompilation.GetDiagnostics(CancellationToken)
+                .Where(v => v.Severity > DiagnosticSeverity.Hidden)
+                .ToArray();
+            // Generator diagnostics are reported separately (above);
+            // the output compilation itself must be error-free, which
+            // proves the error stub compiles.
+            await Assert.That(compilationErrors).IsEmpty()
+                .Because("the error stub must compile; no CS syntax errors may leak from generated code");
+            var generatedSource = outputCompilation.SyntaxTrees
+                .Single(v => v.FilePath.EndsWith(MethodGenerator.GeneratedMethodsFileName, StringComparison.Ordinal))
+                .ToString();
+            await Assert.That(generatedSource).Contains("throw new global::System.NotImplementedException(\"BF0007:");
+            await Assert.That(generatedSource).Contains("throw new global::System.NotImplementedException(\"BF0008:");
+        }
+        catch (AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    public async Task UnusedOutputParameter_ReportsHidden_ReturnOutputDoesNot(CancellationToken CancellationToken)
+    {
+        // BF0012 is the output-side counterpart of BF0009 (Hidden):
+        // a TextWriter/PipeWriter parameter the source never writes to
+        // is simply left unused. Output-related return types without
+        // an output command are an intentional signature (null/empty
+        // result) and must not be reported.
+        var source = """
+        using Esolang.Brainfuck;
+        using System.Collections.Generic;
+        using System.IO;
+        using System.IO.Pipelines;
+        #nullable enable
+        namespace TestProject;
+        partial class TestClass
+        {
+            [GenerateBrainfuckMethod("+")]
+            public static partial void UnusedTextWriter(TextWriter output);
+
+            [GenerateBrainfuckMethod("+")]
+            public static partial void UnusedPipeWriter(PipeWriter output);
+
+            [GenerateBrainfuckMethod("+")]
+            public static partial string? StringReturn();
+
+            [GenerateBrainfuckMethod("+")]
+            public static partial IEnumerable<byte> BytesReturn();
+
+            [GenerateBrainfuckMethod("+.")]
+            public static partial void UsedTextWriter(TextWriter output);
+
+            [GenerateBrainfuckMethod("+.")]
+            public static partial void UsedPipeWriter(PipeWriter output);
+        }
+        """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            await Assert.That(diagnostics.Select(v => v.Id))
+                .IsEquivalentTo((string[])["BF0012", "BF0012"], CollectionOrdering.Matching);
+            await Assert.That(diagnostics.All(v => v.Severity == DiagnosticSeverity.Hidden)).IsTrue();
+            await Assert.That(diagnostics[0].GetMessage()).Contains("System.IO.TextWriter");
+            await Assert.That(diagnostics[1].GetMessage()).Contains("System.IO.Pipelines.PipeWriter");
+            await AssertNonHiddenDiagnostics(diagnostics, outputCompilation, CancellationToken);
+        }
+        catch (AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    public async Task DiagnosticsTest_LanguageVersionCSharp8_ReportsWarning(CancellationToken CancellationToken)
+    {
+        // Generated code requires C# 9.0: the emitted implementation is
+        // an extended partial method (accessibility modifier, non-void
+        // returns) and loops use the `is not` pattern. C# 8.0 must
+        // therefore still report BF0010.
+        var source = """
+        using Esolang.Brainfuck;
+        namespace TestProject
+        {
+            partial class TestClass
+            {
+                [GenerateBrainfuckMethod("++[>+<-]>.")]
+                public static partial string SampleMethod();
+            }
+        }
+        """;
+        RunGeneratorsAndUpdateCompilation(
+            source,
+            out var outputCompilation,
+            out var diagnostics,
+            LanguageVersion.CSharp8,
+            CancellationToken);
+        try
+        {
+            await Assert.That(diagnostics).Contains(v => v.Id == "BF0010" && v.Severity == DiagnosticSeverity.Warning);
+            await Assert.That(diagnostics.Single(v => v.Id == "BF0010").GetMessage()).Contains("C# 9.0");
+        }
+        catch (AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    public async Task LanguageVersionCSharp9_GeneratedCodeCompiles(CancellationToken CancellationToken)
+    {
+        // The BF0010 threshold is exact: at C# 9.0 the generated code
+        // (extended partial methods, `is not` loop pattern, input and
+        // output plumbing) compiles without errors or warnings.
+        var source = """
+        using Esolang.Brainfuck;
+        using Microsoft.Extensions.Logging;
+        using System.Collections.Generic;
+        using System.IO;
+        using System.IO.Pipelines;
+        using System.Threading;
+        using System.Threading.Tasks;
+        namespace TestProject
+        {
+            partial class TestClass
+            {
+                [GenerateBrainfuckMethod("++[>+<-]>.")]
+                public static partial string LoopMethod();
+
+                [GenerateBrainfuckMethod(",.")]
+                public static partial Task PipeMethod(PipeReader input, PipeWriter output);
+
+                [GenerateBrainfuckMethod(",.")]
+                public static partial void TextMethod(TextReader input, TextWriter output);
+
+                [GenerateBrainfuckMethod("+.")]
+                public static partial IAsyncEnumerable<byte> AsyncBytesMethod(CancellationToken cancellationToken = default);
+
+                [GenerateBrainfuckMethod("+.")]
+                public static partial ValueTask<string> ValueTaskStringMethod();
+
+                [GenerateBrainfuckMethod(",.")]
+                public static partial string StringInputMethod(string input);
+
+                [GenerateBrainfuckMethod("+")]
+                public static partial void LoggerMethod(ILogger logger);
+            }
+            // A record containing type at C# 9.0: the generated part must use
+            // "partial record", not the C# 10 "partial record class" syntax.
+            partial record TestRecord
+            {
+                [GenerateBrainfuckMethod("+")]
+                public static partial void RecordMethod();
+            }
+        }
+        """;
+        RunGeneratorsAndUpdateCompilation(
+            source,
+            out var outputCompilation,
+            out var diagnostics,
+            LanguageVersion.CSharp9,
+            CancellationToken);
+        try
+        {
+            await Assert.That(diagnostics).DoesNotContain(v => v.Id == "BF0010");
+            await AssertNonHiddenDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            var compilationDiagnostics = outputCompilation.GetDiagnostics(CancellationToken)
+                .Where(v => v.Severity > DiagnosticSeverity.Hidden)
+                .ToArray();
+            await Assert.That(compilationDiagnostics).IsEmpty()
+                .Because("generated code must compile at the BF0010 threshold (C# 9.0)");
+        }
+        catch (AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
     internal static IEnumerable<object?[]> ModuleSignatureTestData
     {
         get
@@ -664,6 +911,20 @@ public class MethodGeneratorTests
             yield return ModuleSignatureTest("sealed partial class TestSealedPartialClass");
             yield return ModuleSignatureTest("partial struct TestPartialStruct");
             yield return ModuleSignatureTest("ref partial struct TestRefPartialStruct");
+            // The generated partial part omits accessibility/static/abstract/
+            // sealed (only the record/struct kind: record, readonly, ref is
+            // kept); it must still merge and compile.
+            yield return ModuleSignatureTest("public partial class TestPublicPartialClass");
+            yield return ModuleSignatureTest("internal partial class TestInternalPartialClass");
+            yield return ModuleSignatureTest("public static partial class TestPublicStaticPartialClass");
+            yield return ModuleSignatureTest("internal static partial class TestInternalStaticPartialClass");
+            yield return ModuleSignatureTest("public abstract partial class TestPublicAbstractPartialClass");
+            yield return ModuleSignatureTest("public sealed partial class TestPublicSealedPartialClass");
+            yield return ModuleSignatureTest("public partial struct TestPublicPartialStruct");
+            yield return ModuleSignatureTest("public readonly partial struct TestPublicReadonlyPartialStruct");
+            yield return ModuleSignatureTest("public readonly ref partial struct TestPublicReadonlyRefPartialStruct");
+            yield return ModuleSignatureTest("public partial record class TestPublicPartialRecordClass");
+            yield return ModuleSignatureTest("public readonly partial record struct TestPublicReadonlyPartialRecordStruct");
             yield return ModuleSignatureTest("partial class TestClass: System.Collections.Generic.List<(string Value1, int Value2)>");
 
             static object?[] ModuleSignatureTest(string signature)
@@ -688,6 +949,168 @@ public class MethodGeneratorTests
         {
             await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
             await Assert.That(outputCompilation.SyntaxTrees).Count().IsEqualTo(3);
+            await AssertNoErrors(outputCompilation.GetDiagnostics(CancellationToken), outputCompilation, CancellationToken);
+        }
+        catch (Exception e) when (e is TargetInvocationException or AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    public async Task NestedTypeModifiers_GeneratedPartialPartCompiles(CancellationToken CancellationToken)
+    {
+        // Nested types are where accessibility varies most (private,
+        // protected, ...). The generated partial parts omit accessibility,
+        // static, abstract, and sealed for every containing type in the
+        // chain, so this also pins that the omission merges with each of
+        // those declarations and the output compilation has no errors.
+        var source = $$"""
+        using Esolang.Brainfuck;
+        namespace TestProject;
+        public partial class Outer
+        {
+            private static partial class PrivateStaticInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod1();
+            }
+            protected abstract partial class ProtectedAbstractInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod2();
+            }
+            internal sealed partial class InternalSealedInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod3();
+            }
+            protected internal partial class ProtectedInternalInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod4();
+            }
+            private protected partial class PrivateProtectedInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod5();
+            }
+        }
+        """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
+            await AssertNoErrors(outputCompilation.GetDiagnostics(CancellationToken), outputCompilation, CancellationToken);
+
+            var generatedTree = outputCompilation.SyntaxTrees
+                .Single(v => v.FilePath.EndsWith(MethodGenerator.GeneratedMethodsFileName, StringComparison.Ordinal));
+            var generatedSource = generatedTree.ToString();
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class PrivateStaticInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class ProtectedAbstractInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class InternalSealedInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class ProtectedInternalInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class PrivateProtectedInner {");
+
+            // The merged types keep the modifiers from the user's parts.
+            var outer = outputCompilation.GetTypeByMetadataName("TestProject.Outer")!;
+            await Assert.That(outer.DeclaredAccessibility).IsEqualTo(Accessibility.Public);
+            var privateStaticInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+PrivateStaticInner")!;
+            await Assert.That(privateStaticInner.DeclaredAccessibility).IsEqualTo(Accessibility.Private);
+            await Assert.That(privateStaticInner.IsStatic).IsTrue();
+            var protectedAbstractInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+ProtectedAbstractInner")!;
+            await Assert.That(protectedAbstractInner.DeclaredAccessibility).IsEqualTo(Accessibility.Protected);
+            await Assert.That(protectedAbstractInner.IsAbstract).IsTrue();
+            var internalSealedInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+InternalSealedInner")!;
+            await Assert.That(internalSealedInner.DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
+            await Assert.That(internalSealedInner.IsSealed).IsTrue();
+            var protectedInternalInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+ProtectedInternalInner")!;
+            await Assert.That(protectedInternalInner.DeclaredAccessibility).IsEqualTo(Accessibility.ProtectedOrInternal);
+            var privateProtectedInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+PrivateProtectedInner")!;
+            await Assert.That(privateProtectedInner.DeclaredAccessibility).IsEqualTo(Accessibility.ProtectedAndInternal);
+        }
+        catch (Exception e) when (e is TargetInvocationException or AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    public async Task ContainingTypeShapes_GeneratedPartialPartCompiles(CancellationToken CancellationToken)
+    {
+#if NET472_OR_GREATER
+        // The net48 reference assemblies have no default interface
+        // implementations (CS8701) and no IsExternalInit for record
+        // primary-constructor init properties (CS0518), so those shapes
+        // cannot compile there; the variance declaration text is pinned
+        // by the Utils unit test on every target framework.
+        var interfaceAndPrimaryRecordShapes = "";
+#else
+        var interfaceAndPrimaryRecordShapes = """
+        public partial interface ITest<out T, in U>
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod3();
+        }
+        public partial record PrimaryRecord(int X)
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod6();
+        }
+        public readonly partial record struct PrimaryRecordStruct(int X)
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod7();
+        }
+        """;
+#endif
+        var source = $$"""
+        using Esolang.Brainfuck;
+        namespace TestProject;
+        public partial class GenericOuter<T>
+        {
+            public partial class Inner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod1();
+            }
+            public partial class InnerGeneric<U>
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod2();
+            }
+        }
+        {{interfaceAndPrimaryRecordShapes}}
+        public partial class PrimaryClass(int x)
+        {
+            private readonly int _x = x;
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod4();
+        }
+        public partial struct PrimaryStruct(int x)
+        {
+            private readonly int _x = x;
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod5();
+        }
+        public partial record struct RecordStruct
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod8();
+        }
+        public partial record RecordNoClass
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod9();
+        }
+        """;
+        // C# 12 for the primary-constructor class/struct shapes.
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, LanguageVersion.CSharp12, CancellationToken);
+        try
+        {
+            await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
             await AssertNoErrors(outputCompilation.GetDiagnostics(CancellationToken), outputCompilation, CancellationToken);
         }
         catch (Exception e) when (e is TargetInvocationException or AssertionException)
@@ -1366,11 +1789,12 @@ public class MethodGeneratorTests
         await Assert.That(diagnostics).Contains(d => d.Id == "BF0011").Because("Expected BF0011 diagnostic");
     }
     [Test]
+    [Arguments(LanguageVersion.CSharp9)]
     [Arguments(LanguageVersion.Default)]
     [Arguments(LanguageVersion.Latest)]
     [Arguments(LanguageVersion.Preview)]
     [Arguments(LanguageVersion.LatestMajor)]
-    public async Task LanguageVersionAtLeastCSharp8_NoWarning(LanguageVersion languageVersion, CancellationToken CancellationToken)
+    public async Task LanguageVersionAtLeastCSharp9_NoWarning(LanguageVersion languageVersion, CancellationToken CancellationToken)
     {
         var source = """
             using Esolang.Brainfuck;

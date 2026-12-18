@@ -772,7 +772,7 @@ public partial class MethodGenerator
         [MemberNotNullWhen(true, nameof(Error))]
         [MemberNotNullWhen(false, nameof(Sequences))]
         [MemberNotNullWhen(false, nameof(ParameterOptions))]
-        public readonly bool HasError => InvalidValueParameter || InvalidReturnKind || InvalidParameterOptions;
+        public readonly bool HasError => InvalidValueParameter || InvalidReturnKind || InvalidParameterOptions || RequiredOutputInterface || RequiredInputInterface;
 
         public readonly bool RequiredOutputInterface { get; }
 
@@ -800,7 +800,7 @@ public partial class MethodGenerator
             var methodSymbol = (IMethodSymbol)source.TargetSymbol;
             MethodSymbol = methodSymbol;
             var methodDeclarationSyntax = (MethodDeclarationSyntax)source.TargetNode;
-            if (!IsLanguageVersionAtLeastCSharp8(currentLanguageVersion))
+            if (!IsLanguageVersionAtLeastCSharp9(currentLanguageVersion))
             {
                 LanguageVersionTooLow = true;
                 var diagnostic = DiagnosticDescriptors.LanguageVersionTooLow;
@@ -847,41 +847,56 @@ public partial class MethodGenerator
                 return;
             }
             ParameterOptions = parameterOptions;
-            ;
-            if (sequences.RequiredOutput
+            // A missing required interface is an error (BF0007/BF0008):
+            // emitting the method body anyway would embed an empty
+            // variable name for the absent reader/writer and surface as
+            // syntax errors (CS1001/CS1525) in generated code instead of
+            // pointing at the signature. HasError routes these to the
+            // throwing error stub; both diagnostics are reported when
+            // both interfaces are missing.
+            var missingOutputInterface = sequences.RequiredOutput
                 && (returnKind is not (MethodReturnKind.Void or MethodReturnKind.Task or MethodReturnKind.ValueTask
                          or MethodReturnKind.ValueTaskInt32 or MethodReturnKind.TaskInt32 or MethodReturnKind.Int32) ? 1 : 0)
                 + (string.IsNullOrEmpty(parameterOptions.VariablePipeWriter) ? 0 : 1)
-                + (string.IsNullOrEmpty(parameterOptions.VariableTextWriter) ? 0 : 1) != 1
-            )
+                + (string.IsNullOrEmpty(parameterOptions.VariableTextWriter) ? 0 : 1) != 1;
+            var missingInputInterface = sequences.RequiredInput
+                && string.IsNullOrEmpty(parameterOptions.VariablePipeReader)
+                && string.IsNullOrEmpty(parameterOptions.VariableInputString)
+                && string.IsNullOrEmpty(parameterOptions.VariableTextReader);
+            if (missingOutputInterface)
             {
                 RequiredOutputInterface = true;
-                // Missing required output interface.
                 context.ReportDiagnostic(
                     Diagnostic.Create(
                         DiagnosticDescriptors.RequiredOutputInterface,
                         methodDeclarationSyntax.Identifier.GetLocation())
                 );
             }
-            if (sequences.RequiredInput
-                && string.IsNullOrEmpty(parameterOptions.VariablePipeReader)
-                && string.IsNullOrEmpty(parameterOptions.VariableInputString)
-                && string.IsNullOrEmpty(parameterOptions.VariableTextReader))
+            if (missingInputInterface)
             {
                 RequiredInputInterface = true;
-                // Missing required input interface.
                 context.ReportDiagnostic(
                     Diagnostic.Create(
                         DiagnosticDescriptors.RequiredInputInterface,
                         methodDeclarationSyntax.Identifier.GetLocation())
                 );
             }
+            if (missingOutputInterface || missingInputInterface)
+            {
+                var descriptor = missingOutputInterface
+                    ? DiagnosticDescriptors.RequiredOutputInterface
+                    : DiagnosticDescriptors.RequiredInputInterface;
+                Error = (descriptor, descriptor.MessageFormat.ToString());
+            }
         }
 
         // Default means the latest supported version; Latest, Preview and
-        // LatestMajor all sort above every numbered version.
-        static bool IsLanguageVersionAtLeastCSharp8(LanguageVersion languageVersion)
-            => languageVersion == LanguageVersion.Default || languageVersion >= LanguageVersion.CSharp8;
+        // LatestMajor all sort above every numbered version. The threshold
+        // is C# 9.0: the emitted implementation is an extended partial
+        // method (accessibility modifier, non-void returns) and loops use
+        // the `is not` pattern, both of which require C# 9.0.
+        static bool IsLanguageVersionAtLeastCSharp9(LanguageVersion languageVersion)
+            => languageVersion == LanguageVersion.Default || languageVersion >= LanguageVersion.CSharp9;
 
         static bool TryGetSources(
             IMethodSymbol methodSymbol,
@@ -1000,6 +1015,18 @@ public partial class MethodGenerator
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedInputParameter, methodDeclarationSyntax.GetLocation(), typeName));
             }
 
+            // UnusedOutputParameter diagnostic, the output-side
+            // counterpart of BF0009: only a writer parameter counts.
+            // Output-related return types without an output command are
+            // an intentional signature (null/empty result), so
+            // HasExplicitOutput (which includes return kinds) must not
+            // be used here.
+            if (!sequences.RequiredOutput && binding.OutputKind is MethodOutputKind.TextWriter or MethodOutputKind.PipeWriter)
+            {
+                var typeName = OutputKindName(binding.OutputKind) ?? UnknownOutputKindName();
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedOutputParameter, methodDeclarationSyntax.GetLocation(), typeName));
+            }
+
             var variableCancellation = binding.CancellationTokenName ?? string.Empty;
             var variablePipeWriter = binding.OutputKind == MethodOutputKind.PipeWriter ? binding.OutputExpression : string.Empty;
             var variableTextWriter = binding.OutputKind == MethodOutputKind.TextWriter ? binding.OutputExpression : string.Empty;
@@ -1044,12 +1071,13 @@ public partial class MethodGenerator
             return name;
         }
 
-        // UnsupportedReturnTypeError and UnknownInputKindName are
-        // defensive and unreachable through the generator entry point:
-        // Status validates the return kind before
-        // TryGetParameterOptions runs, and the unused-input diagnostic
-        // only fires when an input kind was bound. They are excluded
-        // from coverage instead of being deleted.
+        // UnsupportedReturnTypeError, UnknownInputKindName and
+        // UnknownOutputKindName are defensive and unreachable through
+        // the generator entry point: Status validates the return kind
+        // before TryGetParameterOptions runs, and the unused
+        // input/output diagnostics only fire when an input/output kind
+        // was bound. They are excluded from coverage instead of being
+        // deleted.
         [ExcludeFromCodeCoverage]
         static (DiagnosticDescriptor Descriptor, Location? Location, object[] MessageArgs) UnsupportedReturnTypeError(UnsupportedReturnType error)
             => (DiagnosticDescriptors.InvalidReturnType, error.Location, new object[] { error.ReturnType.ToDisplayString() });
@@ -1058,6 +1086,9 @@ public partial class MethodGenerator
 
         [ExcludeFromCodeCoverage]
         static string UnknownInputKindName() => string.Empty;
+
+        [ExcludeFromCodeCoverage]
+        static string UnknownOutputKindName() => string.Empty;
 
         static (DiagnosticDescriptor Descriptor, Location? Location, object[] MessageArgs) UnknownBindingError(BindingError error)
             => (DiagnosticDescriptors.NotSupportParameterPattern, error.Location, Array.Empty<object>());
