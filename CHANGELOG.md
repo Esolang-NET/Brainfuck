@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- CI: the release workflow now extracts the standalone Native AOT executables for `dotnet-brainfuck` and `dotnet-brainfuck-mcp` (win-x64, linux-x64, osx-x64, osx-arm64) from the RID-specific tool packages and uploads them to the GitHub Release as `dotnet-brainfuck[-mcp]-<tag>-<rid>[.exe]`, instead of adding them by hand after the release (as was done for v4.0.0).
+
 ## [4.0.0] - 2026-12-18
 
 This is the stable 4.0.0 release, consolidating the changes developed during the 4.0.0 prerelease line (tracked against the shared Abstractions alphas, up to 4.0.0-alpha.4); see the 4.0.0-alpha.2 section below for the step events (`emitStepEvents`) introduced since 3.2.2, and this section for the step execution, state tokens, and other changes since then.
