@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-18
+
+This is the stable 4.0.0 release, consolidating the changes developed during the 4.0.0 prerelease line (tracked against the shared Abstractions alphas, up to 4.0.0-alpha.4); see the 4.0.0-alpha.2 section below for the step events (`emitStepEvents`) introduced since 3.2.2, and this section for the step execution, state tokens, and other changes since then.
+
 ### Added
 
 - `dotnet-brainfuck`: the pointer-decrement syntax option now also accepts the correctly spelled `--syntax-decrement-pointer`; the historical misspelling `--syntax-dencrement-pointer` is kept as an alias.
@@ -24,8 +28,8 @@ The format is based on Keep a Changelog.
 - Documentation: the Generator README (and the root README) now state by design that generated methods have no step counting, `MaxSteps`, `StepEvent`, resource limits/gates, or state capture/state tokens — a compile-time-embedded program is a different trust boundary from the Processor/MCP/CLI hosts, the tape and pointer are local variables, and `ILogger` `Trace` is the only observation point — including the semantic differences (end of input leaves the cell unchanged in generated methods, while Processor-based hosts write NUL or stop with `waiting_input`; comment characters count as steps only in the Processor-based hosts).
 - Documentation: README/source-comment audit fixes ahead of 4.0.0 — the root README gained an MCP/CLI step-execution and state-token overview and a corrected Generator signature table (input `string`/`TextReader`/`PipeReader`, output `TextWriter`/`PipeWriter`, `CancellationToken`, `ILogger`/`ILogger<T>`, and the full return-type list including `Task`/`ValueTask` and the nullable string forms; the unsupported `byte[]?` input is gone), the Generator README signature table/combination rules now match the generator (including that a no-output source yields `null` only for nullable string returns and the empty string otherwise, compilable `using`s in the signature-pattern and logger examples, and a new `Rules/BF0010.md` for the previously broken diagnostics link), `Rules/BF0003.md` namespace corrections (`System.IO.Pipelines.PipeReader`/`PipeWriter`), install instructions unified without `--prerelease` for the 4.0.0 release with a short note where step/state-token features are described (new in 4.0.0, not in 3.2.2), the MCP Registry `server.json` description now mentions `brainfuck_step` and state tokens, empty XML documentation tags filled in, the `brainfuck_step` XML parameter docs aligned with the tool description, and assorted comment typos and commented-out code removed.
 - Documentation and samples: the Generator quick-start examples (root and Generator READMEs) and the `samples/Generator.UseConsole` sample now declare the generated methods on `static partial class Program` below their top-level statements, merging with the compiler-generated `Program` class, instead of on a separate sample class; the `dotnet-brainfuck-mcp` entry point was likewise rewritten from an explicit `static async Task<int> Main()` to top-level statements with an `[ExcludeFromCodeCoverage] static partial class Program` declaration, and the `dotnet-brainfuck` entry point's `Program` declaration is now `static partial`. Also fixed the Generator README's sample run command to target `net11.0` (the sample no longer targets `net8.0`) and closed its logger example code fence.
-- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.0.0-alpha.4`, which adds the shared state token base (`StateTokenLanguage` on every target framework; the `StateTokenFormat` envelope codec, `StateTokenBase58`, `StateTokenPayloadWriter`/`Reader`, and `StateTokenError` on net10.0 and later) that the state token API above is built on, and fixes base58 encoding of inputs past the chunk power table (large state tokens); only the Brainfuck payload lives in this repository.
-- Version aligned to `4.0.0-alpha.4` with the shared Abstractions prerelease line.
+- Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.0.0`, which adds the shared state token base (`StateTokenLanguage` on every target framework; the `StateTokenFormat` envelope codec, `StateTokenBase58`, `StateTokenPayloadWriter`/`Reader`, and `StateTokenError` on net10.0 and later) that the state token API above is built on, and fixes base58 encoding of inputs past the chunk power table (large state tokens); only the Brainfuck payload lives in this repository.
+- Version set to `4.0.0`, aligned with the shared Abstractions 4.0.0 release.
 - `Esolang.Brainfuck.Generator`: generated locations (the generated methods, the `GenerateBrainfuckMethodAttribute` class, and the shared `ListDummyHelper`/`LoggerUtilities` helpers) now carry `[GeneratedCode("Esolang.Brainfuck.Generator", "<version>")]`, with the version read from the generator assembly's informational version at generation time. Coverage tools can now include or exclude the generated code by attribute instead of by file-name pattern; this repository's coverage probe keeps measuring it.
 - CI: coverage reports are now written to the solution-level `TestResults` directory via an absolute `--results-directory` (GUID-named cobertura files, one per test project) instead of per-project `--coverage-output` paths, matching the Abstractions repository.
 
@@ -235,7 +239,8 @@ The format is based on Keep a Changelog.
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0-alpha.2...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0
 [4.0.0-alpha.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0-alpha.2
 [3.2.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.1...v3.2.2
 [3.2.1]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.0...v3.2.1
