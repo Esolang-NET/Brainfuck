@@ -49,6 +49,8 @@ shape is used by the runnable sample in
 | Return type | `void`, `int`, `string`, `string?`, `System.Threading.Tasks.Task`, `System.Threading.Tasks.Task<int>`, `System.Threading.Tasks.Task<string>`, `System.Threading.Tasks.Task<string?>`, `System.Threading.Tasks.ValueTask`, `System.Threading.Tasks.ValueTask<int>`, `System.Threading.Tasks.ValueTask<string>`, `System.Threading.Tasks.ValueTask<string?>`, `System.Collections.Generic.IEnumerable<byte>`, `System.Collections.Generic.IAsyncEnumerable<byte>` |
 | Other parameter | `System.Threading.CancellationToken`, `Microsoft.Extensions.Logging.ILogger`, `Microsoft.Extensions.Logging.ILogger<T>` |
 
+Reader input (`TextReader` / `PipeReader`) and output-sink (`TextWriter` / `PipeWriter`) parameters may also be declared in nullable form (`TextReader?`, `PipeWriter?`, and so on). Passing an actual `null` reader/writer is treated as `TextReader.Null` / `TextWriter.Null` (input reads as EOF, leaving the cell unchanged; output is discarded).
+
 Output-related signatures are allowed even when the source does not contain `.`. In that case nullable string returns (`string?` / `Task<string?>` / `ValueTask<string?>`) produce `null`, non-nullable string returns (`string` / `Task<string>` / `ValueTask<string>`) produce the empty string, byte-sequence returns complete without values, and output parameters (`PipeWriter`/`TextWriter`) are simply left unused.
 
 Exit-code signatures (`int` / `Task<int>` / `ValueTask<int>`) are also supported and currently return `0` for normal Brainfuck completion.

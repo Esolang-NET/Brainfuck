@@ -2,6 +2,7 @@ using Basic.Reference.Assemblies;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.Logging;
+using System.Buffers;
 using System.Collections.Immutable;
 using System.IO.Pipelines;
 using System.Reflection;
@@ -495,6 +496,10 @@ public class MethodGeneratorTests
             yield return DiagnosticsTest(["BF0004"], "4_5,", "void", "System.IO.TextReader input1, System.IO.TextReader input2");
             // BF0004: duplicate parameter System.IO.TextWriter
             yield return DiagnosticsTest(["BF0004"], "4_6.", "void", "System.IO.TextWriter output1, System.IO.TextWriter output2");
+            // BF0004: duplicate parameter System.IO.TextReader? (nullable form)
+            yield return DiagnosticsTest(["BF0004"], "4_7,", "void", "System.IO.TextReader? input1, System.IO.TextReader? input2", options: "#nullable enable");
+            // BF0004: duplicate parameter System.IO.Pipelines.PipeWriter? (nullable form)
+            yield return DiagnosticsTest(["BF0004"], "4_8.", "void", "System.IO.Pipelines.PipeWriter? output1, System.IO.Pipelines.PipeWriter? output2", options: "#nullable enable");
             // BF0005: duplicate parameter System.IO.Pipelines.PipeReader and string
             yield return DiagnosticsTest(["BF0005"], "5_1,", "void", "System.IO.Pipelines.PipeReader input1, string input2");
             // BF0005: duplicate parameter string and System.IO.Pipelines.PipeReader
@@ -1131,6 +1136,214 @@ public class MethodGeneratorTests
             }, CancellationToken);
         }
         catch (Exception e) when (e is TargetInvocationException or AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    [Timeout(30000)]
+    public async Task NullableReaderWriterParameters_NoNullabilityWarnings_NullTreatedAsNullSink(CancellationToken CancellationToken)
+    {
+        // Nullable reader/writer parameters are accepted; a null
+        // argument must behave as TextReader.Null / TextWriter.Null
+        // (input reads as EOF, output is discarded) instead of warning
+        // CS8602/CS8604/CS8611 in the generated code or throwing at
+        // runtime.
+        var source = """
+            using Esolang.Brainfuck;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.IO.Pipelines;
+            using System.Threading.Tasks;
+            #nullable enable
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial void RunText(TextReader? input, TextWriter? output);
+
+                [GenerateBrainfuckMethod("+,..")]
+                public static partial int RunPipe(PipeReader? input, PipeWriter? output);
+
+                [GenerateBrainfuckMethod("+,..")]
+                public static partial void RunTextNonNullable(TextReader input, TextWriter output);
+
+                [GenerateBrainfuckMethod("+,..")]
+                public static partial Task RunPipeNonNullable(PipeReader input, PipeWriter output);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial Task RunTaskText(TextReader? input, TextWriter? output);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial ValueTask RunValueTaskPipe(PipeReader? input, PipeWriter? output);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial Task<int> RunTaskIntPipe(PipeReader? input, PipeWriter? output);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial ValueTask<int> RunValueTaskIntText(TextReader? input, TextWriter? output);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial string RunStringText(TextReader? input);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial Task<string> RunStringPipe(PipeReader? input);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial IEnumerable<byte> RunBytesPipe(PipeReader? input);
+
+                [GenerateBrainfuckMethod("+,.")]
+                public static partial IAsyncEnumerable<byte> RunAsyncBytesText(TextReader? input);
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            var options = (CSharpCompilationOptions)outputCompilation.Options;
+            var strict = outputCompilation.WithOptions(options.WithSpecificDiagnosticOptions(
+                options.SpecificDiagnosticOptions
+                    .SetItem("CS8602", ReportDiagnostic.Error)
+                    .SetItem("CS8604", ReportDiagnostic.Error)
+                    .SetItem("CS8611", ReportDiagnostic.Error)));
+
+            var nullabilityErrors = strict
+                .GetDiagnostics(CancellationToken)
+                .Where(static d => d.Severity == DiagnosticSeverity.Error)
+                .Where(static d => d.Id is "CS8602" or "CS8604" or "CS8611")
+                .ToArray();
+
+            if (nullabilityErrors.Length > 0)
+            {
+                foreach (var d in nullabilityErrors)
+                    LogWriteLine(d.ToString());
+            }
+
+            await Assert.That(nullabilityErrors).IsEmpty()
+                .Because("generated code must not warn CS8602/CS8604/CS8611 for nullable reader/writer parameters.");
+            await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
+
+            var (context, assembly) = await Emit(outputCompilation, cancellationToken: CancellationToken);
+            using (context)
+            {
+                var t = assembly.GetType("TestProject.TestClass")!;
+
+                // Null arguments: input reads as EOF (cell unchanged),
+                // output is discarded, exit code still returned.
+                t.GetMethod("RunText")!.Invoke(null, [null, null]);
+                await Assert.That((int)t.GetMethod("RunPipe")!.Invoke(null, [null, null])!).IsEqualTo(0);
+                await (Task)t.GetMethod("RunTaskText")!.Invoke(null, [null, null])!;
+                await (ValueTask)t.GetMethod("RunValueTaskPipe")!.Invoke(null, [null, null])!;
+                await Assert.That(await (Task<int>)t.GetMethod("RunTaskIntPipe")!.Invoke(null, [null, null])!).IsEqualTo(0);
+                await Assert.That(await (ValueTask<int>)t.GetMethod("RunValueTaskIntText")!.Invoke(null, [null, null])!).IsEqualTo(0);
+                await Assert.That((string)t.GetMethod("RunStringText")!.Invoke(null, [null])!).IsEqualTo("\u0001");
+                await Assert.That(await (Task<string>)t.GetMethod("RunStringPipe")!.Invoke(null, [null])!).IsEqualTo("\u0001");
+                await Assert.That((IEnumerable<byte>)t.GetMethod("RunBytesPipe")!.Invoke(null, [null])!)
+                    .IsEquivalentTo(new byte[] { 1 }, CollectionOrdering.Matching);
+                var asyncBytes = new List<byte>();
+                await foreach (var item in (IAsyncEnumerable<byte>)t.GetMethod("RunAsyncBytesText")!.Invoke(null, [null])!)
+                    asyncBytes.Add(item);
+                await Assert.That(asyncBytes).IsEquivalentTo(new byte[] { 1 }, CollectionOrdering.Matching);
+
+                // Null writer with real input: output is discarded,
+                // including the async TextWriter/PipeWriter epilogues.
+                t.GetMethod("RunText")!.Invoke(null, [new StringReader("A"), null]);
+                await (Task)t.GetMethod("RunTaskText")!.Invoke(null, [new StringReader("A"), null])!;
+                await Assert.That(await (ValueTask<int>)t.GetMethod("RunValueTaskIntText")!.Invoke(null, [new StringReader("A"), null])!).IsEqualTo(0);
+                var discardTaskInput = new Pipe();
+                await discardTaskInput.Writer.WriteAsync(new byte[] { (byte)'B' }, CancellationToken);
+                await discardTaskInput.Writer.CompleteAsync();
+                await (ValueTask)t.GetMethod("RunValueTaskPipe")!.Invoke(null, [discardTaskInput.Reader, null])!;
+                var discardInput = new Pipe();
+                await discardInput.Writer.WriteAsync(new byte[] { (byte)'B' }, CancellationToken);
+                await discardInput.Writer.CompleteAsync();
+                await Assert.That((int)t.GetMethod("RunPipe")!.Invoke(null, [discardInput.Reader, null])!).IsEqualTo(0);
+
+                // Non-null arguments still work through the same generated code.
+                using var writer = new StringWriter();
+                t.GetMethod("RunText")!.Invoke(null, [new StringReader("A"), writer]);
+                await Assert.That(writer.ToString()).IsEqualTo("A");
+
+                var pipe = new Pipe();
+                await pipe.Writer.WriteAsync(new byte[] { (byte)'B', (byte)'C' }, CancellationToken);
+                await pipe.Writer.CompleteAsync();
+                var outPipe = new Pipe();
+                await Assert.That((int)t.GetMethod("RunPipe")!.Invoke(null, [pipe.Reader, outPipe.Writer])!).IsEqualTo(0);
+                await Assert.That(await ReadPipeOutputAsync(outPipe)).IsEqualTo("BB");
+
+                var taskPipe = new Pipe();
+                await taskPipe.Writer.WriteAsync(new byte[] { (byte)'C', (byte)'D' }, CancellationToken);
+                await taskPipe.Writer.CompleteAsync();
+                var taskOutPipe = new Pipe();
+                await Assert.That(await (Task<int>)t.GetMethod("RunTaskIntPipe")!.Invoke(null, [taskPipe.Reader, taskOutPipe.Writer])!).IsEqualTo(0);
+                await Assert.That(await ReadPipeOutputAsync(taskOutPipe)).IsEqualTo("C");
+
+                await Assert.That((string)t.GetMethod("RunStringText")!.Invoke(null, [new StringReader("D")])!).IsEqualTo("D");
+
+                var stringPipe = new Pipe();
+                await stringPipe.Writer.WriteAsync(new byte[] { (byte)'E', (byte)'F' }, CancellationToken);
+                await stringPipe.Writer.CompleteAsync();
+                await Assert.That(await (Task<string>)t.GetMethod("RunStringPipe")!.Invoke(null, [stringPipe.Reader])!).IsEqualTo("E");
+
+                using var nonNullableWriter = new StringWriter();
+                t.GetMethod("RunTextNonNullable")!.Invoke(null, [new StringReader("G"), nonNullableWriter]);
+                await Assert.That(nonNullableWriter.ToString()).IsEqualTo("GG");
+            }
+
+            async Task<string> ReadPipeOutputAsync(Pipe pipe)
+            {
+                await pipe.Writer.CompleteAsync();
+                var result = await pipe.Reader.ReadAsync(CancellationToken);
+                var text = Encoding.UTF8.GetString(result.Buffer.ToArray());
+                pipe.Reader.AdvanceTo(result.Buffer.End);
+                await pipe.Reader.CompleteAsync();
+                return text;
+            }
+        }
+        catch (Exception e) when (e is AssertionException or TargetInvocationException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    [Timeout(30000)]
+    public async Task NullableReaderWriterParameters_ErrorMethodPreservesNullableAnnotations(CancellationToken CancellationToken)
+    {
+        // The error-method partial declaration (here BF0006: string
+        // return plus a PipeWriter parameter) must also preserve
+        // nullable annotations, or it disagrees with the user's
+        // declaration (CS8611).
+        var source = """
+            using Esolang.Brainfuck;
+            using System.IO;
+            using System.IO.Pipelines;
+            using System.Threading.Tasks;
+            #nullable enable
+            namespace TestProject;
+            partial class TestClass
+            {
+                [GenerateBrainfuckMethod("+.")]
+                public static partial Task<string?> RunConflict(PipeWriter? output);
+
+                [GenerateBrainfuckMethod("+.")]
+                public static partial string? RunConflictText(TextWriter? output);
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            await Assert.That(diagnostics).Contains(d => d.Id == "BF0006");
+            var nullabilityWarnings = outputCompilation
+                .GetDiagnostics(CancellationToken)
+                .Where(static d => d.Id is "CS8602" or "CS8604" or "CS8611")
+                .ToArray();
+            await Assert.That(nullabilityWarnings).IsEmpty()
+                .Because("the generated error-method declaration must preserve nullable annotations.");
+        }
+        catch (AssertionException)
         {
             LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
             throw;
