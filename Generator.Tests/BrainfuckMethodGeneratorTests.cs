@@ -1040,6 +1040,32 @@ public class MethodGeneratorTests
     [Test]
     public async Task ContainingTypeShapes_GeneratedPartialPartCompiles(CancellationToken CancellationToken)
     {
+#if NET472_OR_GREATER
+        // The net48 reference assemblies have no default interface
+        // implementations (CS8701) and no IsExternalInit for record
+        // primary-constructor init properties (CS0518), so those shapes
+        // cannot compile there; the variance declaration text is pinned
+        // by the Utils unit test on every target framework.
+        var interfaceAndPrimaryRecordShapes = "";
+#else
+        var interfaceAndPrimaryRecordShapes = """
+        public partial interface ITest<out T, in U>
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod3();
+        }
+        public partial record PrimaryRecord(int X)
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod6();
+        }
+        public readonly partial record struct PrimaryRecordStruct(int X)
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod7();
+        }
+        """;
+#endif
         var source = $$"""
         using Esolang.Brainfuck;
         namespace TestProject;
@@ -1056,11 +1082,7 @@ public class MethodGeneratorTests
                 public static partial void SampleMethod2();
             }
         }
-        public partial interface ITest<out T, in U>
-        {
-            [GenerateBrainfuckMethod("0")]
-            public static partial void SampleMethod3();
-        }
+        {{interfaceAndPrimaryRecordShapes}}
         public partial class PrimaryClass(int x)
         {
             private readonly int _x = x;
@@ -1072,16 +1094,6 @@ public class MethodGeneratorTests
             private readonly int _x = x;
             [GenerateBrainfuckMethod("0")]
             public static partial void SampleMethod5();
-        }
-        public partial record PrimaryRecord(int X)
-        {
-            [GenerateBrainfuckMethod("0")]
-            public static partial void SampleMethod6();
-        }
-        public readonly partial record struct PrimaryRecordStruct(int X)
-        {
-            [GenerateBrainfuckMethod("0")]
-            public static partial void SampleMethod7();
         }
         public partial record struct RecordStruct
         {
