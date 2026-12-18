@@ -12,8 +12,13 @@ The format is based on Keep a Changelog.
 
 ### Changed
 
+- `Esolang.Brainfuck.Generator`: the generated partial type declaration no longer copies the containing type's accessibility, `static`, or `abstract` modifiers (it is now emitted as `partial class Name`, matching the Piet and Funge generators; `sealed` was already not copied). The record/struct kind (`record`, `readonly`, `ref`) is still copied so the generated part declares the same kind of type, and a record class is now emitted as `partial record Name` instead of the C# 10 `partial record class Name` syntax. The omitted modifiers are carried by the user's own partial declaration, so generated code for `public`/`internal`/`static`/`abstract`/`sealed` containing types (including nested `private`/`protected` types) still merges and compiles.
 - `Esolang.Brainfuck.Generator`: BF0007/BF0008 (the source requires output/input but the method provides no output/input mechanism) are now errors instead of hidden diagnostics, and the generator emits the throwing error stub for them. Previously the method body was emitted anyway with an empty variable name for the absent reader/writer, so the consumer build failed with syntax errors (CS1001/CS1525) in generated code and no visible diagnostic pointing at the signature.
 - `Esolang.Brainfuck.Generator`: the BF0010 language-version threshold is now C# 9.0 instead of C# 8.0. The generated code has always required C# 9.0 — the emitted implementation is an extended partial method (accessibility modifier, non-void returns) and loops use the `is not` pattern — so C# 8.0 projects now get the warning instead of unexplained CS8400 errors in generated code.
+
+### Fixed
+
+- `Esolang.Brainfuck.Generator`: generated partial declarations for containing types that are non-generic types nested in a generic type no longer emit an empty type-parameter list (`partial class Inner<>`, which failed with CS1001/CS0759), variance modifiers on a containing interface are now copied (`partial interface I<out T>`; omitting them failed with CS1067), and a record containing type in a C# 9.0 project no longer gets the C# 10 `partial record class` syntax (see the Changed entry above).
 
 ## [4.0.0] - 2026-12-18
 

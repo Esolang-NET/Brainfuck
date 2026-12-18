@@ -871,6 +871,13 @@ public class MethodGeneratorTests
                 [GenerateBrainfuckMethod("+")]
                 public static partial void LoggerMethod(ILogger logger);
             }
+            // A record containing type at C# 9.0: the generated part must use
+            // "partial record", not the C# 10 "partial record class" syntax.
+            partial record TestRecord
+            {
+                [GenerateBrainfuckMethod("+")]
+                public static partial void RecordMethod();
+            }
         }
         """;
         RunGeneratorsAndUpdateCompilation(
@@ -904,6 +911,20 @@ public class MethodGeneratorTests
             yield return ModuleSignatureTest("sealed partial class TestSealedPartialClass");
             yield return ModuleSignatureTest("partial struct TestPartialStruct");
             yield return ModuleSignatureTest("ref partial struct TestRefPartialStruct");
+            // The generated partial part omits accessibility/static/abstract/
+            // sealed (only the record/struct kind: record, readonly, ref is
+            // kept); it must still merge and compile.
+            yield return ModuleSignatureTest("public partial class TestPublicPartialClass");
+            yield return ModuleSignatureTest("internal partial class TestInternalPartialClass");
+            yield return ModuleSignatureTest("public static partial class TestPublicStaticPartialClass");
+            yield return ModuleSignatureTest("internal static partial class TestInternalStaticPartialClass");
+            yield return ModuleSignatureTest("public abstract partial class TestPublicAbstractPartialClass");
+            yield return ModuleSignatureTest("public sealed partial class TestPublicSealedPartialClass");
+            yield return ModuleSignatureTest("public partial struct TestPublicPartialStruct");
+            yield return ModuleSignatureTest("public readonly partial struct TestPublicReadonlyPartialStruct");
+            yield return ModuleSignatureTest("public readonly ref partial struct TestPublicReadonlyRefPartialStruct");
+            yield return ModuleSignatureTest("public partial record class TestPublicPartialRecordClass");
+            yield return ModuleSignatureTest("public readonly partial record struct TestPublicReadonlyPartialRecordStruct");
             yield return ModuleSignatureTest("partial class TestClass: System.Collections.Generic.List<(string Value1, int Value2)>");
 
             static object?[] ModuleSignatureTest(string signature)
@@ -928,6 +949,156 @@ public class MethodGeneratorTests
         {
             await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
             await Assert.That(outputCompilation.SyntaxTrees).Count().IsEqualTo(3);
+            await AssertNoErrors(outputCompilation.GetDiagnostics(CancellationToken), outputCompilation, CancellationToken);
+        }
+        catch (Exception e) when (e is TargetInvocationException or AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    public async Task NestedTypeModifiers_GeneratedPartialPartCompiles(CancellationToken CancellationToken)
+    {
+        // Nested types are where accessibility varies most (private,
+        // protected, ...). The generated partial parts omit accessibility,
+        // static, abstract, and sealed for every containing type in the
+        // chain, so this also pins that the omission merges with each of
+        // those declarations and the output compilation has no errors.
+        var source = $$"""
+        using Esolang.Brainfuck;
+        namespace TestProject;
+        public partial class Outer
+        {
+            private static partial class PrivateStaticInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod1();
+            }
+            protected abstract partial class ProtectedAbstractInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod2();
+            }
+            internal sealed partial class InternalSealedInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod3();
+            }
+            protected internal partial class ProtectedInternalInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod4();
+            }
+            private protected partial class PrivateProtectedInner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod5();
+            }
+        }
+        """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
+            await AssertNoErrors(outputCompilation.GetDiagnostics(CancellationToken), outputCompilation, CancellationToken);
+
+            var generatedTree = outputCompilation.SyntaxTrees
+                .Single(v => v.FilePath.EndsWith(MethodGenerator.GeneratedMethodsFileName, StringComparison.Ordinal));
+            var generatedSource = generatedTree.ToString();
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class PrivateStaticInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class ProtectedAbstractInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class InternalSealedInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class ProtectedInternalInner {");
+            await Assert.That(generatedSource).Contains("namespace TestProject { partial class Outer { partial class PrivateProtectedInner {");
+
+            // The merged types keep the modifiers from the user's parts.
+            var outer = outputCompilation.GetTypeByMetadataName("TestProject.Outer")!;
+            await Assert.That(outer.DeclaredAccessibility).IsEqualTo(Accessibility.Public);
+            var privateStaticInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+PrivateStaticInner")!;
+            await Assert.That(privateStaticInner.DeclaredAccessibility).IsEqualTo(Accessibility.Private);
+            await Assert.That(privateStaticInner.IsStatic).IsTrue();
+            var protectedAbstractInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+ProtectedAbstractInner")!;
+            await Assert.That(protectedAbstractInner.DeclaredAccessibility).IsEqualTo(Accessibility.Protected);
+            await Assert.That(protectedAbstractInner.IsAbstract).IsTrue();
+            var internalSealedInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+InternalSealedInner")!;
+            await Assert.That(internalSealedInner.DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
+            await Assert.That(internalSealedInner.IsSealed).IsTrue();
+            var protectedInternalInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+ProtectedInternalInner")!;
+            await Assert.That(protectedInternalInner.DeclaredAccessibility).IsEqualTo(Accessibility.ProtectedOrInternal);
+            var privateProtectedInner = outputCompilation.GetTypeByMetadataName("TestProject.Outer+PrivateProtectedInner")!;
+            await Assert.That(privateProtectedInner.DeclaredAccessibility).IsEqualTo(Accessibility.ProtectedAndInternal);
+        }
+        catch (Exception e) when (e is TargetInvocationException or AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+    [Test]
+    public async Task ContainingTypeShapes_GeneratedPartialPartCompiles(CancellationToken CancellationToken)
+    {
+        var source = $$"""
+        using Esolang.Brainfuck;
+        namespace TestProject;
+        public partial class GenericOuter<T>
+        {
+            public partial class Inner
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod1();
+            }
+            public partial class InnerGeneric<U>
+            {
+                [GenerateBrainfuckMethod("0")]
+                public static partial void SampleMethod2();
+            }
+        }
+        public partial interface ITest<out T, in U>
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod3();
+        }
+        public partial class PrimaryClass(int x)
+        {
+            private readonly int _x = x;
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod4();
+        }
+        public partial struct PrimaryStruct(int x)
+        {
+            private readonly int _x = x;
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod5();
+        }
+        public partial record PrimaryRecord(int X)
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod6();
+        }
+        public readonly partial record struct PrimaryRecordStruct(int X)
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod7();
+        }
+        public partial record struct RecordStruct
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod8();
+        }
+        public partial record RecordNoClass
+        {
+            [GenerateBrainfuckMethod("0")]
+            public static partial void SampleMethod9();
+        }
+        """;
+        // C# 12 for the primary-constructor class/struct shapes.
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, LanguageVersion.CSharp12, CancellationToken);
+        try
+        {
+            await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
             await AssertNoErrors(outputCompilation.GetDiagnostics(CancellationToken), outputCompilation, CancellationToken);
         }
         catch (Exception e) when (e is TargetInvocationException or AssertionException)
