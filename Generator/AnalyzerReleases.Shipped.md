@@ -1,3 +1,11 @@
+## Release 2.0.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|--------------------
+BF0011 | Brainfuck | Error | [DiagnosticDescriptors](./Rules/BF0011.md)
+
 ## Release 1.0.0
 
 ### New Rules
@@ -30,4 +38,4 @@ BF0009 | Brainfuck | Hidden | [DiagnosticDescriptors](./Rules/BF0009.md)
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
 BF0007 | Brainfuck | Hidden | [DiagnosticDescriptors](./Rules/BF0007.md)
-BF0008 | Brainfuck | Hidden | [DiagnosticDescriptors](./Rules/BF0008.md)s
+BF0008 | Brainfuck | Hidden | [DiagnosticDescriptors](./Rules/BF0008.md)
