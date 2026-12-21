@@ -140,4 +140,26 @@ public static class DiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Hidden,
         isEnabledByDefault: true);
+
+    /// <summary>
+    /// BF0013: Invalid alphabet specification.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidAlphabet = new(
+        id: "BF0013",
+        title: "Invalid alphabet specification",
+        messageFormat: "The alphabet specification for method '{0}' is invalid: {1}",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BF0014: Conflicting specification.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ConflictingSpecification = new(
+        id: "BF0014",
+        title: "Conflicting specification",
+        messageFormat: "The specification for method '{0}' is conflicting: {1}",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

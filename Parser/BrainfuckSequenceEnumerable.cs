@@ -1,4 +1,5 @@
-﻿using System.Collections;
+﻿using Esolang.Brainfuck.Parser;
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
@@ -46,6 +47,19 @@ public sealed partial record BrainfuckSequenceEnumerable(ReadOnlyMemory<char> So
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     public BrainfuckSequenceEnumerable(string source, IBrainfuckOptions? options, CancellationToken cancellationToken = default)
         : this(source.AsMemory(), options, cancellationToken) { }
+
+    /// <summary>
+    /// Creates a parser for source written in an alphabet. This is a
+    /// factory rather than a constructor overload so existing calls
+    /// such as <c>new BrainfuckSequenceEnumerable(source, null)</c>
+    /// stay unambiguous.
+    /// </summary>
+    /// <param name="source">The Brainfuck source code to parse.</param>
+    /// <param name="alphabet">The alphabet the source is written in.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="alphabet"/> is null.</exception>
+    public static BrainfuckSequenceEnumerable FromAlphabet(string source, BrainfuckAlphabet alphabet, CancellationToken cancellationToken = default)
+        => new(source.AsMemory(), (alphabet ?? throw new ArgumentNullException(nameof(alphabet))).ToOptions(), cancellationToken);
 
     /// <summary>
     /// brainfuck source to sequence parser.

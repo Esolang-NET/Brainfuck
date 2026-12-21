@@ -1,4 +1,6 @@
 ﻿using Esolang.Brainfuck.Generator.Sequences;
+using Esolang.Brainfuck.Parser;
+using System.Collections.Immutable;
 using Esolang.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -89,9 +91,13 @@ public partial class MethodGenerator
         sb.Append(SPACE).Append(DeclarationModifiers(status)).Append(' ').Append(returnType)
           .Append(' ').Append(methodSymbol.Name).Append(TypeParameterList(methodSymbol))
           .Append('(').Append(parameters).Append(')').Append(ConstraintClauses(methodSymbol)).AppendLine();
+        // The message can contain arbitrary user text (for example
+        // alphabet tokens in BF0013 details), so it is emitted as an
+        // escaped literal rather than interpolated raw.
+        var messageLiteral = SymbolDisplay.FormatLiteral($"{errorId}: {message}", quote: true);
         sb.Append($$"""
         {{SPACE}}{
-        {{SPACE}}{{SPACE}}throw new global::System.NotImplementedException("{{errorId}}: {{message}}");
+        {{SPACE}}{{SPACE}}throw new global::System.NotImplementedException({{messageLiteral}});
         {{SPACE}}}
         {{codeForClosingDefinition}}
 
@@ -902,16 +908,29 @@ public partial class MethodGenerator
                         methodSymbol.Name,
                         currentLanguageVersion.ToString()));
             }
-            if (!TryGetSources(methodSymbol, out var sequences, context.CancellationToken))
+            if (!TryGetSources(methodSymbol, compilation, out var sequences, out var alphabetError, context.CancellationToken))
             {
                 InvalidValueParameter = true;
-                var diagnostic = DiagnosticDescriptors.InvalidValueParameter;
-                context.ReportDiagnostic(
-                    Diagnostic.Create(
-                        diagnostic,
-                        methodDeclarationSyntax.Identifier.GetLocation(),
-                        methodSymbol.Name));
-                Error = (diagnostic, string.Format(diagnostic.MessageFormat.ToString(), methodSymbol.Name));
+                if (alphabetError is { } error)
+                {
+                    context.ReportDiagnostic(
+                        Diagnostic.Create(
+                            error.Descriptor,
+                            methodDeclarationSyntax.Identifier.GetLocation(),
+                            methodSymbol.Name,
+                            error.Detail));
+                    Error = (error.Descriptor, string.Format(error.Descriptor.MessageFormat.ToString(), methodSymbol.Name, error.Detail));
+                }
+                else
+                {
+                    var diagnostic = DiagnosticDescriptors.InvalidValueParameter;
+                    context.ReportDiagnostic(
+                        Diagnostic.Create(
+                            diagnostic,
+                            methodDeclarationSyntax.Identifier.GetLocation(),
+                            methodSymbol.Name));
+                    Error = (diagnostic, string.Format(diagnostic.MessageFormat.ToString(), methodSymbol.Name));
+                }
                 return;
             }
             Sequences = sequences;
@@ -991,11 +1010,14 @@ public partial class MethodGenerator
 
         static bool TryGetSources(
             IMethodSymbol methodSymbol,
+            Compilation compilation,
             out BrainfuckSequenceEnumerable sequences,
+            out (DiagnosticDescriptor Descriptor, string Detail)? alphabetError,
             CancellationToken cancellationToken
         )
         {
             sequences = default!;
+            alphabetError = null;
             var attributeData = methodSymbol.GetAttributes().Single(
                 x => x.AttributeClass?.ToDisplayString() == NameSpaceName + "." + ClassNameBrainfuckAttribution
             );
@@ -1006,38 +1028,208 @@ public partial class MethodGenerator
             {
                 return false;
             }
-            var incrementPointer = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.IncrementPointer), BrainfuckOptionsDefault.IncrementPointer);
-            var decrementPointer = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.DecrementPointer), BrainfuckOptionsDefault.DecrementPointer);
-            var incrementCurrent = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.IncrementCurrent), BrainfuckOptionsDefault.IncrementCurrent);
-            var decrementCurrent = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.DecrementCurrent), BrainfuckOptionsDefault.DecrementCurrent);
-            var output = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.Output), BrainfuckOptionsDefault.Output);
-            var input = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.Input), BrainfuckOptionsDefault.Input);
-            var begin = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.Begin), BrainfuckOptionsDefault.Begin);
-            var end = GetNamedArgumentOrDefault(attributeData, nameof(BrainfuckOptions.End), BrainfuckOptionsDefault.End);
-            sequences = new BrainfuckSequenceEnumerable(source!.AsMemory(), new BrainfuckOptions(
-                IncrementPointer: incrementPointer,
-                DecrementPointer: decrementPointer,
-                IncrementCurrent: incrementCurrent,
-                DecrementCurrent: decrementCurrent,
-                Output: output,
-                Input: input,
-                Begin: begin,
-                End: end
-            ), cancellationToken);
+            if (!TryResolveOptions(methodSymbol, attributeData, compilation, out var options, out alphabetError))
+                return false;
+            sequences = new BrainfuckSequenceEnumerable(source!.AsMemory(), options, cancellationToken);
             return true;
-            static T GetNamedArgumentOrDefault<T>(AttributeData attributeData, string name, T defaultValue)
+        }
+
+        // One scope's alphabet specification as written in an
+        // attribute: a Syntax value, token fields, both, or neither.
+        // Presence is tracked per named argument because an
+        // unspecified scope must fall through to the next scope
+        // instead of silently winning with a default value, and
+        // because the legacy method form (token fields without
+        // Syntax) is distinguished from the custom alphabet form
+        // (Syntax = Custom with all eight token fields) by presence.
+        sealed class AlphabetSpecification
+        {
+            // Token field names in BrainfuckOptions order.
+            public static readonly string[] TokenNames =
+            [
+                nameof(BrainfuckOptions.IncrementPointer),
+                nameof(BrainfuckOptions.DecrementPointer),
+                nameof(BrainfuckOptions.IncrementCurrent),
+                nameof(BrainfuckOptions.DecrementCurrent),
+                nameof(BrainfuckOptions.Output),
+                nameof(BrainfuckOptions.Input),
+                nameof(BrainfuckOptions.Begin),
+                nameof(BrainfuckOptions.End),
+            ];
+
+            public bool HasSyntax;
+            public int SyntaxValue;
+            public readonly bool[] HasToken = new bool[TokenNames.Length];
+            public readonly string?[] Tokens = new string?[TokenNames.Length];
+
+            public bool HasAnyToken => HasToken.Any(static has => has);
+
+            public bool SpecifiesAlphabet => HasSyntax || HasAnyToken;
+
+            public static AlphabetSpecification FromAttribute(AttributeData attribute)
             {
-                // ImmutableArray<T> does not have a Find method...
-                foreach (var namedArgument in attributeData.NamedArguments)
+                var specification = new AlphabetSpecification();
+                foreach (var namedArgument in attribute.NamedArguments)
                 {
-                    if (StringComparer.Ordinal.Equals(namedArgument.Key, name))
+                    if (namedArgument.Key == "Syntax")
                     {
-                        return (T)namedArgument.Value.Value!;
+                        specification.HasSyntax = true;
+                        specification.SyntaxValue = namedArgument.Value.Value is int value ? value : -1;
+                        continue;
+                    }
+                    var index = Array.IndexOf(TokenNames, namedArgument.Key);
+                    if (index >= 0)
+                    {
+                        specification.HasToken[index] = true;
+                        specification.Tokens[index] = namedArgument.Value.Value as string;
                     }
                 }
-                return defaultValue;
+                return specification;
             }
         }
+
+        // The nearest scope that carries any alphabet specification
+        // wins as a whole; scopes are never composed. A
+        // BrainfuckDefaults attribute that specifies nothing still
+        // counts as the nearest scope and is reported as invalid
+        // instead of falling through silently.
+        static bool TryResolveOptions(
+            IMethodSymbol methodSymbol,
+            AttributeData methodAttribute,
+            Compilation compilation,
+            out BrainfuckOptions options,
+            out (DiagnosticDescriptor Descriptor, string Detail)? error)
+        {
+            var methodSpecification = AlphabetSpecification.FromAttribute(methodAttribute);
+            if (methodSpecification.SpecifiesAlphabet)
+                return TryResolveSpecification(methodSpecification, isMethodScope: true, out options, out error);
+
+            for (var type = methodSymbol.ContainingType; type is not null; type = type.ContainingType)
+            {
+                var defaults = FindDefaultsAttribute(type.GetAttributes());
+                if (defaults is not null)
+                    return TryResolveSpecification(
+                        AlphabetSpecification.FromAttribute(defaults), isMethodScope: false, out options, out error);
+            }
+
+            var assemblyDefaults = FindDefaultsAttribute(compilation.Assembly.GetAttributes());
+            if (assemblyDefaults is not null)
+                return TryResolveSpecification(
+                    AlphabetSpecification.FromAttribute(assemblyDefaults), isMethodScope: false, out options, out error);
+
+            options = new BrainfuckOptions();
+            error = null;
+            return true;
+        }
+
+        static AttributeData? FindDefaultsAttribute(ImmutableArray<AttributeData> attributes)
+        {
+            foreach (var attribute in attributes)
+            {
+                if (attribute.AttributeClass?.ToDisplayString() == NameSpaceName + "." + DefaultsAttributeName)
+                    return attribute;
+            }
+            return null;
+        }
+
+        static bool TryResolveSpecification(
+            AlphabetSpecification specification,
+            bool isMethodScope,
+            out BrainfuckOptions options,
+            out (DiagnosticDescriptor Descriptor, string Detail)? error)
+        {
+            options = default;
+            error = null;
+
+            if (!specification.HasSyntax)
+            {
+                if (isMethodScope)
+                {
+                    // Legacy form: token fields without Syntax.
+                    // Omitted fields take the standard token, an
+                    // empty (or null) field disables that command,
+                    // and duplicates keep the parser's deterministic
+                    // resolution. This form is kept unchanged; the
+                    // alphabet forms above are the improved method.
+                    options = LegacyOptions(specification);
+                    return true;
+                }
+                error = (DiagnosticDescriptors.InvalidAlphabet, specification.HasAnyToken
+                    ? "custom token fields in BrainfuckDefaults require Syntax = BrainfuckSyntax.Custom; token fields without Syntax are only the legacy method form"
+                    : "BrainfuckDefaults specifies neither Syntax nor custom token fields");
+                return false;
+            }
+
+            switch (specification.SyntaxValue)
+            {
+                case (int)BrainfuckSyntax.Standard:
+                case (int)BrainfuckSyntax.Ook:
+                    if (specification.HasAnyToken)
+                    {
+                        error = (DiagnosticDescriptors.ConflictingSpecification,
+                            "Syntax and custom token fields cannot be specified together in the same scope unless Syntax is BrainfuckSyntax.Custom");
+                        return false;
+                    }
+                    options = BrainfuckAlphabet
+                        .FromSyntax((BrainfuckSyntax)specification.SyntaxValue)
+                        .ToOptions();
+                    return true;
+                case (int)BrainfuckSyntax.Custom:
+                    break;
+                default:
+                    error = (DiagnosticDescriptors.InvalidAlphabet,
+                        $"Syntax value {specification.SyntaxValue} is not a defined BrainfuckSyntax value (Standard, Ook, or Custom)");
+                    return false;
+            }
+
+            // Syntax = Custom: a validated alphabet. All eight token
+            // fields are required in this scope, non-empty and
+            // pairwise distinct; unlike the legacy form, an empty
+            // field is an error here rather than disabling a command.
+            var missing = AlphabetSpecification.TokenNames
+                .Where((_, index) => !specification.HasToken[index])
+                .ToArray();
+            if (missing.Length > 0)
+            {
+                error = (DiagnosticDescriptors.InvalidAlphabet,
+                    $"a custom alphabet requires all eight token fields (missing {string.Join(", ", missing)}); scopes are not composed, so the missing tokens are not inherited");
+                return false;
+            }
+            try
+            {
+                options = BrainfuckAlphabet.Create(
+                    specification.Tokens[0]!,
+                    specification.Tokens[1]!,
+                    specification.Tokens[2]!,
+                    specification.Tokens[3]!,
+                    specification.Tokens[4]!,
+                    specification.Tokens[5]!,
+                    specification.Tokens[6]!,
+                    specification.Tokens[7]!).ToOptions();
+                return true;
+            }
+            catch (ArgumentException ex)
+            {
+                error = (DiagnosticDescriptors.InvalidAlphabet, ex.Message);
+                return false;
+            }
+        }
+
+        static BrainfuckOptions LegacyOptions(AlphabetSpecification specification)
+        {
+            string Token(int index, string defaultValue)
+                => specification.HasToken[index] ? specification.Tokens[index]! : defaultValue;
+            return new BrainfuckOptions(
+                IncrementPointer: Token(0, BrainfuckOptionsDefault.IncrementPointer),
+                DecrementPointer: Token(1, BrainfuckOptionsDefault.DecrementPointer),
+                IncrementCurrent: Token(2, BrainfuckOptionsDefault.IncrementCurrent),
+                DecrementCurrent: Token(3, BrainfuckOptionsDefault.DecrementCurrent),
+                Output: Token(4, BrainfuckOptionsDefault.Output),
+                Input: Token(5, BrainfuckOptionsDefault.Input),
+                Begin: Token(6, BrainfuckOptionsDefault.Begin),
+                End: Token(7, BrainfuckOptionsDefault.End));
+        }
+
         static bool TryGetReturnKind(
             ITypeSymbol returnType,
             KnownTypes types,
