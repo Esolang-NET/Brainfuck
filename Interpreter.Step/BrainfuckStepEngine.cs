@@ -262,7 +262,12 @@ public static class BrainfuckStepEngine
         var truncated = false;
         string status;
         string? error = null;
-        var context = default(BrainfuckContext);
+        // The mutable machine drives the run; a BrainfuckContext is
+        // materialized only at the stop point in Result (state
+        // reporting / state token), never per instruction. It stays
+        // null when parsing the initial program faults, which Result
+        // reports as the default context exactly as before.
+        BrainfuckMachine? machine = null;
         var inputIndex = 0;
         var eofDelivered = false;
 
@@ -274,13 +279,13 @@ public static class BrainfuckStepEngine
 
         try
         {
-            context = initialContext ?? new BrainfuckContext(
+            machine = new BrainfuckMachine(initialContext ?? new BrainfuckContext(
                 new BrainfuckSequenceEnumerable(source, options)
                     .Select(static v => v.Sequence)
                     .ToArray()
                     .AsMemory(),
-                Stack: [0], SequencesIndex: 0, StackIndex: 0);
-            while (Processor.SequenceCommands.BrainfuckSequenceCommand.TryGetCommand(context, out var command))
+                Stack: [0], SequencesIndex: 0, StackIndex: 0));
+            while (machine.HasNext)
             {
                 if (maxSteps is { } stepLimit && executedSteps >= stepLimit)
                 {
@@ -288,47 +293,41 @@ public static class BrainfuckStepEngine
                     error = $"Step limit of {stepLimit} reached.";
                     return Result(status, error);
                 }
-                var sequence = context.Sequences.Span[context.SequencesIndex];
-                if (command.IsIoCommand)
+                var sequence = machine.CurrentSequence;
+                if (sequence is BrainfuckSequence.Input)
                 {
-                    var ioEvent = await command.GetIoEventAsync(token).ConfigureAwait(false);
-                    // Account for I/O only after the instruction has
+                    // Account for input only after the instruction has
                     // executed, as in ExecuteStepCore, so a token
                     // issued after a timeout neither skips nor
                     // duplicates a byte on resume.
-                    var consumedInput = false;
-                    var pendingEof = false;
-                    byte? pendingOutput = null;
-                    if (ioEvent is Esolang.Processor.IOEvent.InputCharEvent inputCharEvent)
-                    {
-                        consumedInput = inputIndex < inputBytes.Length;
-                        pendingEof = !consumedInput;
-                        inputCharEvent.Write(consumedInput ? (char)inputBytes[inputIndex] : '\0');
-                    }
-                    else if (ioEvent is Esolang.Processor.IOEvent.OutputCharEvent outputCharEvent)
-                    {
-                        if (maxOutputBytes is { } outputLimit && output.Count >= outputLimit)
-                        {
-                            truncated = true;
-                            return Result(
-                                "output_limit",
-                                $"Output limit of {outputLimit} bytes reached.");
-                        }
-                        pendingOutput = (byte)outputCharEvent.Output;
-                    }
-                    context = ioEvent is null
-                        ? await command.ExecuteAsync(token).ConfigureAwait(false)
-                        : await command.ExecuteAsync(ioEvent, token).ConfigureAwait(false);
+                    var consumedInput = inputIndex < inputBytes.Length;
+                    var pendingEof = !consumedInput;
+                    token.ThrowIfCancellationRequested();
+                    machine.SetCurrentCellAndAdvance(consumedInput ? inputBytes[inputIndex] : (byte)0);
                     if (consumedInput)
                         inputIndex++;
                     if (pendingEof)
                         eofDelivered = true;
-                    if (pendingOutput is { } outputByte)
-                        output.Add(outputByte);
+                }
+                else if (sequence is BrainfuckSequence.Output)
+                {
+                    // Reading the cell before the limit check matches
+                    // the previous event-based loop, where producing
+                    // the output event read the cell first.
+                    var outputByte = machine.CurrentCell;
+                    if (maxOutputBytes is { } outputLimit && output.Count >= outputLimit)
+                    {
+                        truncated = true;
+                        return Result(
+                            "output_limit",
+                            $"Output limit of {outputLimit} bytes reached.");
+                    }
+                    machine.Advance();
+                    output.Add(outputByte);
                 }
                 else
                 {
-                    context = await command.ExecuteAsync(token).ConfigureAwait(false);
+                    machine.ExecuteSimple(token);
                 }
                 lastCommandCode = (int)sequence;
                 executedSteps++;
@@ -355,6 +354,7 @@ public static class BrainfuckStepEngine
 
         BrainfuckRunResult Result(string resultStatus, string? resultError)
         {
+            var context = machine?.ToContext() ?? default;
             var bytes = output.ToArray();
             var cumulativeSteps = initialSteps + executedSteps;
             var cumulativeInputConsumed = initialInputConsumed + inputIndex;
@@ -404,7 +404,9 @@ public static class BrainfuckStepEngine
         var truncated = false;
         string status;
         string? error = null;
-        var context = default(BrainfuckContext);
+        // As in ExecuteRunCore: mutable machine during the run,
+        // immutable context only at the stop point in Result.
+        BrainfuckMachine? machine = null;
         var inputIndex = 0;
 
         using var timeoutSource = timeoutMs is { } timeout
@@ -418,63 +420,59 @@ public static class BrainfuckStepEngine
             // A null initial context means re-execution from the start:
             // parse the source here so a fault still reports
             // runtime_error with an empty state.
-            context = initialContext ?? new BrainfuckContext(
+            machine = new BrainfuckMachine(initialContext ?? new BrainfuckContext(
                 new BrainfuckSequenceEnumerable(source, options)
                     .Select(static v => v.Sequence)
                     .ToArray()
                     .AsMemory(),
-                Stack: [0], SequencesIndex: 0, StackIndex: 0);
-            while (Processor.SequenceCommands.BrainfuckSequenceCommand.TryGetCommand(context, out var command))
+                Stack: [0], SequencesIndex: 0, StackIndex: 0));
+            while (machine.HasNext)
             {
                 if (executedSteps >= stepBudget)
                 {
                     return Result("paused", null, null);
                 }
-                if (command.RequiredInput && inputIndex >= inputBytes.Length && !inputClosed)
+                var sequence = machine.CurrentSequence;
+                if (sequence is BrainfuckSequence.Input && inputIndex >= inputBytes.Length && !inputClosed)
                 {
                     // Stop before executing the input instruction so the
                     // caller can append input and continue; never fall
                     // through to the EOF (NUL) behavior undeclared.
                     return Result("waiting_input", new BrainfuckStepWaitingForInput("char"), null);
                 }
-                var sequence = context.Sequences.Span[context.SequencesIndex];
-                if (command.IsIoCommand)
+                if (sequence is BrainfuckSequence.Input)
                 {
-                    var ioEvent = await command.GetIoEventAsync(token).ConfigureAwait(false);
-                    // Account for I/O only after the instruction has
-                    // executed: if the timeout fires inside
-                    // ExecuteAsync, the returned state token still
-                    // points at this instruction, so counting the
-                    // input as consumed (or the output as emitted)
-                    // here would skip or duplicate a byte on resume.
-                    var consumedInput = false;
-                    byte? pendingOutput = null;
-                    if (ioEvent is Esolang.Processor.IOEvent.InputCharEvent inputCharEvent)
-                    {
-                        consumedInput = inputIndex < inputBytes.Length;
-                        inputCharEvent.Write(consumedInput ? (char)inputBytes[inputIndex] : '\0');
-                    }
-                    else if (ioEvent is Esolang.Processor.IOEvent.OutputCharEvent outputCharEvent)
-                    {
-                        if (maxOutputBytes is { } outputLimit && output.Count >= outputLimit)
-                        {
-                            truncated = true;
-                            return Result("output_limit", null,
-                                $"Output limit of {outputLimit} bytes reached.");
-                        }
-                        pendingOutput = (byte)outputCharEvent.Output;
-                    }
-                    context = ioEvent is null
-                        ? await command.ExecuteAsync(token).ConfigureAwait(false)
-                        : await command.ExecuteAsync(ioEvent, token).ConfigureAwait(false);
+                    // Account for input only after the instruction has
+                    // executed: if the timeout fires while completing
+                    // it, the returned state token still points at
+                    // this instruction, so counting the input as
+                    // consumed here would skip a byte on resume.
+                    var consumedInput = inputIndex < inputBytes.Length;
+                    token.ThrowIfCancellationRequested();
+                    machine.SetCurrentCellAndAdvance(consumedInput ? inputBytes[inputIndex] : (byte)0);
                     if (consumedInput)
                         inputIndex++;
-                    if (pendingOutput is { } outputByte)
-                        output.Add(outputByte);
+                }
+                else if (sequence is BrainfuckSequence.Output)
+                {
+                    // As in ExecuteRunCore, the cell is read before
+                    // the output-limit check, and the output byte is
+                    // accounted only after the instruction advances,
+                    // so a token issued at the limit neither skips
+                    // nor duplicates a byte on resume.
+                    var outputByte = machine.CurrentCell;
+                    if (maxOutputBytes is { } outputLimit && output.Count >= outputLimit)
+                    {
+                        truncated = true;
+                        return Result("output_limit", null,
+                            $"Output limit of {outputLimit} bytes reached.");
+                    }
+                    machine.Advance();
+                    output.Add(outputByte);
                 }
                 else
                 {
-                    context = await command.ExecuteAsync(token).ConfigureAwait(false);
+                    machine.ExecuteSimple(token);
                 }
                 lastCommandCode = (int)sequence;
                 executedSteps++;
@@ -504,6 +502,7 @@ public static class BrainfuckStepEngine
             BrainfuckStepWaitingForInput? waitingForInput,
             string? resultError)
         {
+            var context = machine?.ToContext() ?? default;
             var bytes = output.ToArray();
             var cumulativeSteps = initialSteps + executedSteps;
             var cumulativeInputConsumed = initialInputConsumed + inputIndex;

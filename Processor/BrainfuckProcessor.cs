@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using static Esolang.Processor.IOEvent;
 
 namespace Esolang.Brainfuck.Processor;
 
@@ -24,6 +23,13 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
         => sequences = Program;
 
     BrainfuckContext Context => new(Program, SequencesIndex: 0, Stack: [0], StackIndex: 0);
+
+    // Bracket jump table for Program, built lazily by the first run
+    // that executes a bracket jump and shared by later runs. The
+    // table is read-only once built; concurrent runs may each build
+    // one and race to store it, which is benign (identical content,
+    // atomic reference assignment).
+    int[]? jumpTableCache;
 
     /// <summary>
     /// Initializes the processor from source code.
@@ -57,43 +63,82 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
     /// <param name="input">Optional input string for Input commands.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The output string, or <see langword="null"/> when output is empty.</returns>
-    public async ValueTask<string?> RunAndOutputStringAsync(string? input = null, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// Execution runs synchronously on the calling thread (as it
+    /// effectively did when this consumed the event stream, whose
+    /// awaits all complete synchronously); the returned
+    /// <see cref="ValueTask{TResult}"/> is already completed, faulted,
+    /// or canceled. Cancellation is observed between instructions,
+    /// except that completing an output instruction does not observe
+    /// it, matching <see cref="RunAsyncEnumerable"/>.
+    /// </remarks>
+    public ValueTask<string?> RunAndOutputStringAsync(string? input = null, CancellationToken cancellationToken = default)
     {
+        // The run executes synchronously on the mutable machine
+        // instead of round-tripping every instruction through the
+        // event stream; input reads past the end yield NUL, as they
+        // did when this consumed RunAsyncEnumerable. Failures are
+        // returned as a faulted (or, for cancellation, canceled)
+        // ValueTask rather than thrown synchronously, preserving the
+        // observable shape of the previous async implementation.
+        try
+        {
+            return new(RunToString(input, cancellationToken));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new(Task.FromCanceled<string?>(cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            return Faulted(ex);
+        }
+    }
+
+    // No valid program faults inside RunToString (the tape grows on
+    // demand and cell access is always in range), so this defensive
+    // path is unreachable through the public API; it lives in an
+    // excluded helper because ExcludeFromCodeCoverage is
+    // method-scoped.
+    [ExcludeFromCodeCoverage]
+    static ValueTask<string?> Faulted(Exception ex)
+        => new(Task.FromException<string?>(ex));
+
+    string? RunToString(string? input, CancellationToken cancellationToken)
+    {
+        var machine = new BrainfuckMachine(Context, jumpTableCache);
         var output = new StringBuilder();
         var inputIndex = 0;
 
-        await foreach (var ioEvent in RunAsyncEnumerable(cancellationToken: cancellationToken))
+        try
         {
-            if (ioEvent is InputCharEvent inputCharEvent)
+        while (machine.HasNext)
+        {
+            switch (machine.CurrentSequence)
             {
-                if (inputIndex < (input?.Length ?? 0))
-                {
-                    inputCharEvent.Write(input![inputIndex++]);
-                }
-                else
-                {
-                    inputCharEvent.Write('\0');
-                }
+                case BrainfuckSequence.Input:
+                    cancellationToken.ThrowIfCancellationRequested();
+                    machine.SetCurrentCellAndAdvance((byte)(inputIndex < (input?.Length ?? 0)
+                        ? input![inputIndex++]
+                        : '\0'));
+                    break;
+                case BrainfuckSequence.Output:
+                    output.Append((char)machine.CurrentCell);
+                    machine.Advance();
+                    break;
+                default:
+                    machine.ExecuteSimple(cancellationToken);
+                    break;
             }
-            else if (ioEvent is OutputCharEvent outputChar)
-            {
-                output.Append(outputChar.Output);
-            }
-            // No Brainfuck command emits OutputIntEvent (only InputCharEvent
-            // and OutputCharEvent), so this branch is unreachable. The append
-            // lives in an excluded helper because ExcludeFromCodeCoverage is
-            // method-scoped; excluding this whole method would also hide the
-            // input/output handling above from coverage.
-            else if (ioEvent is OutputIntEvent outputInt) AppendOutputInt(output, outputInt);
+        }
+        }
+        finally
+        {
+            jumpTableCache ??= machine.JumpTable;
         }
 
         return output.Length == 0 ? null : output.ToString();
     }
-
-    // Unreachable: see the OutputIntEvent branch in RunAndOutputStringAsync.
-    [ExcludeFromCodeCoverage]
-    static void AppendOutputInt(StringBuilder output, OutputIntEvent outputInt)
-        => output.Append(outputInt.Output);
 
     bool PrintMembers(StringBuilder builder)
     {
