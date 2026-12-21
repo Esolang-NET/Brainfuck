@@ -1,4 +1,6 @@
 ﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Text;
 
 namespace Esolang.Brainfuck.Generator;
@@ -6,6 +8,10 @@ namespace Esolang.Brainfuck.Generator;
 /// <summary>Provides utility functions.</summary>
 public static class Utils
 {
+    static readonly SymbolDisplayFormat EscapedNameFormat =
+        SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+            SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
     /// <summary>
     /// Normalizes a string into a file-name-safe representation.
     /// </summary>
@@ -24,7 +30,7 @@ public static class Utils
     /// standalone declaration of the type even when <paramref name="isPartial"/> is
     /// <see langword="false"/>.
     /// </summary>
-    public static string ToTypeDeclarationBeforeOpeningBrace(INamedTypeSymbol namedTypeSymbol, bool isPartial)
+    public static string ToTypeDeclarationBeforeOpeningBrace(INamedTypeSymbol namedTypeSymbol, bool isPartial, bool includeUnsafe = false)
     {
         if (!namedTypeSymbol.IsType) { throw new NotSupportedException(); }
 
@@ -33,7 +39,20 @@ public static class Utils
         // that omits them merges with the user's declaration, which carries
         // the real modifiers. The record/struct kind (record, readonly, ref)
         // is kept so the generated part declares the same kind of type.
+        // unsafe is copied from the user's declaration only when the
+        // caller asks for it (the error stub): without it a stub
+        // signature naming a pointer type fails with CS0214, but with
+        // it a success-path body containing await/yield would fail
+        // with CS4004/CS1629, and supported signatures never name
+        // pointer types.
         var result = new StringBuilder();
+        if (includeUnsafe && namedTypeSymbol.DeclaringSyntaxReferences.Any(static reference =>
+                reference.GetSyntax() is TypeDeclarationSyntax declaration
+                && declaration.Modifiers.Any(
+                    static modifier => modifier.IsKind(SyntaxKind.UnsafeKeyword))))
+        {
+            result.Append("unsafe ");
+        }
         if (namedTypeSymbol.IsReadOnly) { result.Append("readonly "); }
         if (namedTypeSymbol.IsRefLikeType) { result.Append("ref "); }
         if (isPartial) { result.Append("partial "); }
@@ -59,12 +78,16 @@ public static class Utils
         // type is "generic" (IsGenericType) but declares no type parameters
         // of its own, so it must not get an (empty) "<>" list. Variance
         // modifiers are part of an interface declaration and must agree
-        // across partial parts (CS1067), so they are copied.
+        // across partial parts (CS1067), so they are copied. Constraints
+        // are not copied: unlike partial methods, a partial type carries
+        // its constraints on one part only. Type parameter names go
+        // through ToDisplayString so a keyword name (@event) keeps its @.
         if (namedTypeSymbol.Arity > 0)
         {
             result.Append('<');
             result.Append(string.Join(",", namedTypeSymbol.TypeParameters.Select(parameter =>
-                (parameter.Variance switch { VarianceKind.Out => "out ", VarianceKind.In => "in ", _ => "" }) + parameter.Name)));
+                (parameter.Variance switch { VarianceKind.Out => "out ", VarianceKind.In => "in ", _ => "" })
+                + parameter.ToDisplayString(EscapedNameFormat))));
             result.Append('>');
         }
 
@@ -72,7 +95,7 @@ public static class Utils
     }
 
     /// <summary>Gets a string pair such as <c>("namespace N { partial class C {", "}}")</c>.</summary>
-    public static (string CodeForOpeningDefinition, string CodeForClosingDefinition) GenerateOpeningClosingTypeDefinitionCode(IMethodSymbol methodSymbol)
+    public static (string CodeForOpeningDefinition, string CodeForClosingDefinition) GenerateOpeningClosingTypeDefinitionCode(IMethodSymbol methodSymbol, bool includeUnsafeContainingTypes = false)
     {
         var openingDefinitionCode = new StringBuilder();
         var closingBracketCount = 0;
@@ -97,7 +120,7 @@ public static class Utils
                 openingDefinitionCode.Append(' ');
             }
 
-            openingDefinitionCode.Append(ToTypeDeclarationBeforeOpeningBrace(typeSymbol, true));
+            openingDefinitionCode.Append(ToTypeDeclarationBeforeOpeningBrace(typeSymbol, true, includeUnsafeContainingTypes));
             openingDefinitionCode.Append(" {");
             closingBracketCount++;
         }
