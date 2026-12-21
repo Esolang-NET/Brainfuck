@@ -16,6 +16,8 @@ The format is based on Keep a Changelog.
 
 - Generator README: corrected the documented logger detection order. Class fields are searched before primary constructor parameters; a primary constructor parameter is used only for instance methods, and parameters of an ordinary (non-primary) constructor are not detected.
 
+- CI: the coverage job now adds the GitHub Packages NuGet source like the other jobs, so it can restore a just-released Abstractions version before NuGet.org promotion.
+
 ## [4.1.0] - 2026-12-21
 
 ### Added
