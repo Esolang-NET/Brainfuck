@@ -1,6 +1,4 @@
-using Esolang.Brainfuck.Processor.SequenceCommands;
 using Esolang.Processor;
-using System.Diagnostics.CodeAnalysis;
 using static Esolang.Processor.IOEvent;
 
 namespace Esolang.Brainfuck.Processor;
@@ -35,39 +33,42 @@ public sealed partial class BrainfuckProcessor : IEventProcessor
         bool emitStepEvents = false,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var context = Context;
+        // The mutable machine executes the whole run; no context is
+        // materialized per instruction (see BrainfuckMachine). The
+        // event order and completion rules below match the previous
+        // command-record loop: an input event is yielded before the
+        // instruction completes, an unwritten input event leaves the
+        // instruction unexecuted (offered again, not counted as a
+        // step), and cancellation is observed when a non-I/O or input
+        // instruction executes, not when an output completes.
+        var machine = new BrainfuckMachine(Context, jumpTableCache);
         long steps = 0;
 
-        while (BrainfuckSequenceCommand.TryGetCommand(context, out var command))
+        try
+        {
+        while (machine.HasNext)
         {
             var completed = true;
-            if (command.IsIoCommand)
+            switch (machine.CurrentSequence)
             {
-                var ioEvent = await command.GetIoEventAsync(cancellationToken);
-                // The only I/O commands (Input/Output) always return an
-                // event, so the null branch is unreachable. It is kept for
-                // symmetry with the base GetIoEventAsync contract and
-                // delegated to an excluded helper because
-                // ExcludeFromCodeCoverage is method-scoped; excluding this
-                // whole method would hide the entire event loop.
-                if (ioEvent is null) context = await ExecuteWithoutIoEventAsync(command, cancellationToken);
-                else
+                case BrainfuckSequence.Input:
                 {
-                    yield return ioEvent;
-                    var sequencesIndex = context.SequencesIndex;
-                    context = await command.ExecuteAsync(ioEvent, cancellationToken);
-                    // An input instruction whose event was not written
-                    // does not advance the context; it has not completed,
-                    // so it is not counted as a step and will be offered
-                    // again. (Other instructions may legitimately keep
-                    // the same index, e.g. an empty loop's End.)
-                    completed = ioEvent is not InputCharEvent
-                        || context.SequencesIndex != sequencesIndex;
+                    var capture = new InputCapture();
+                    yield return InputChar(capture.Write);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (capture.Written)
+                        machine.SetCurrentCellAndAdvance((byte)capture.Value);
+                    else
+                        completed = false;
+                    break;
                 }
-            }
-            else
-            {
-                context = await command.ExecuteAsync(cancellationToken);
+                case BrainfuckSequence.Output:
+                    yield return OutputChar((char)machine.CurrentCell);
+                    machine.Advance();
+                    break;
+                default:
+                    machine.ExecuteSimple(cancellationToken);
+                    break;
             }
 
             if (emitStepEvents && completed)
@@ -75,10 +76,35 @@ public sealed partial class BrainfuckProcessor : IEventProcessor
         }
 
         yield return End(0);
+        }
+        finally
+        {
+            // Also runs when the consumer disposes the enumerator
+            // early, so a table built before disposal is still cached.
+            jumpTableCache ??= machine.JumpTable;
+        }
     }
 
-    // Unreachable: see the ioEvent null branch in RunAsyncEnumerable.
-    [ExcludeFromCodeCoverage]
-    static ValueTask<BrainfuckContext> ExecuteWithoutIoEventAsync(BrainfuckSequenceCommand command, CancellationToken cancellationToken)
-        => command.ExecuteAsync(cancellationToken);
+    // Receives the character a consumer writes to an input event.
+    // The first write wins, matching the TaskCompletionSource the
+    // InputCommand record used, including under concurrent writes
+    // from multiple threads; a capture is discarded when its event
+    // was left unwritten, so a late write to a stale event cannot
+    // complete a later offer of the same instruction.
+    sealed class InputCapture
+    {
+        public bool Written { get; private set; }
+        public char Value { get; private set; }
+
+        public void Write(char value)
+        {
+            lock (this)
+            {
+                if (Written)
+                    return;
+                Value = value;
+                Written = true;
+            }
+        }
+    }
 }

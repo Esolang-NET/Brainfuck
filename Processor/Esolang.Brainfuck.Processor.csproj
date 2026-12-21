@@ -39,4 +39,12 @@
   <ItemGroup>
     <Compile Include="..\Shared\*.cs" />
   </ItemGroup>
+
+  <!-- The mutable BrainfuckMachine core is internal: the shared
+       step engine drives it, and the processor tests pin its
+       semantics against the public command records. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Esolang.Brainfuck.Interpreter.Step" />
+    <InternalsVisibleTo Include="Esolang.Brainfuck.Processor.Tests" />
+  </ItemGroup>
 </Project>
