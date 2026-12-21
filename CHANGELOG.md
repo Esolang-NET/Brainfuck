@@ -6,6 +6,16 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-21
+
+### Changed
+
+- Version set to `4.1.1`, aligned with the shared Abstractions 4.1.1 release. Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.1.1`, which includes a fix to the binder's automatic logger detection.
+
+### Fixed
+
+- Generator README: corrected the documented logger detection order. Class fields are searched before primary constructor parameters; a primary constructor parameter is used only for instance methods, and parameters of an ordinary (non-primary) constructor are not detected.
+
 ## [4.1.0] - 2026-12-21
 
 ### Added
@@ -270,7 +280,8 @@ This is the stable 4.0.0 release, consolidating the changes developed during the
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.1...HEAD
+[4.1.1]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0
