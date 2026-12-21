@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- `Esolang.Brainfuck.Processor` / `dotnet-brainfuck` / `dotnet-brainfuck-mcp`: whole-program execution (`BrainfuckProcessor.RunAsyncEnumerable`, `RunAndOutputStringAsync`, and the shared step engine behind the MCP `brainfuck_run` / `brainfuck_step` tools and the CLI bounded/step execution) now runs on an internal mutable machine (growable `byte[]` tape, switch dispatch, lazily precomputed bracket jump table) instead of allocating a command record per instruction and copying the whole tape on every cell write (`ImmutableArray.SetItem`) and tape growth (`Add`). The public surface is unchanged: `BrainfuckContext` still carries an `ImmutableArray<byte>` tape, the `SequenceCommands` records still execute single instructions against a context, and event order, step counting, input/output accounting, cancellation points, unmatched-bracket fall-through, and state-token contents are preserved (the immutable context is materialized only at observation boundaries such as a step-engine stop point). Measured with `GC.GetAllocatedBytesForCurrentThread` (Release, .NET 11, processor instance reused so its bracket jump table is cached after the first run): Hello World (906 steps) via `RunAndOutputStringAsync` drops from 58,360 to 320 allocated bytes per run, a 66,666-step loop program from 4,231,616 to 296 bytes, and 20,000 increments on a 513-cell tape from 12,011,025 to 2,457 bytes; the step engine (including parsing) drops from 59,928 to 2,728 bytes for Hello World.
+
 ## [4.0.1] - 2026-12-18
 
 ### Changed

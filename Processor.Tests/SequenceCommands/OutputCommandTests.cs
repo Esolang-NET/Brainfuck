@@ -107,4 +107,10 @@ public class OutputCommandTests
         var command = new Command(default);
         await Assert.That(command.RequiredOutput).IsTrue();
     }
+    [Test]
+    public async Task IsIoCommandTest()
+    {
+        var command = new Command(default);
+        await Assert.That(command.IsIoCommand).IsTrue();
+    }
 }
