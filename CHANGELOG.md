@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-21
+
 ### Added
 
 - `Esolang.Brainfuck.Parser`: added `BrainfuckAlphabet` and `BrainfuckSyntax` (namespace `Esolang.Brainfuck.Parser`, mirroring `Esolang.Whitespace.Parser.WhitespaceAlphabet`/`WhitespaceSyntax` the generator emits its own internal `Esolang.Brainfuck.BrainfuckSyntax` for attribute use, so when both namespaces are imported the unqualified name is ambiguous and the runtime enum must be qualified) — the improved settings method backported from Whitespace. An alphabet is a validated, self-contained set of the eight command tokens: predefined presets `Standard` (`> < + - . , [ ]`) and `Ook` (the Ook! dialect), plus `BrainfuckAlphabet.Create(...)` for custom tokens, which must be non-empty and pairwise distinct (prefix tokens are allowed and resolved by longest match). `BrainfuckSequenceEnumerable.FromAlphabet(...)` and `BrainfuckProcessor.FromAlphabet(...)` accept an alphabet directly (factories rather than constructor overloads, so existing `null`-options constructor calls stay unambiguous), and `ToOptions()`/`FromOptions(...)` convert to and from the legacy `BrainfuckOptions` form. The legacy form is unchanged and not obsolete: empty strings still disable a command and duplicates keep the parser's deterministic resolution there, while in an alphabet an empty or duplicate token is an error (`FromOptions` therefore throws for options that disable a command). State tokens are unaffected: an alphabet converts to the same eight syntax strings a token already stores.
@@ -13,6 +15,7 @@ The format is based on Keep a Changelog.
 
 ### Changed
 
+- Version set to `4.1.0`, aligned with the shared Abstractions 4.1.0 release. Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.1.0`, which adds the `StateTokenLanguage.Whitespace` tag and Span forms of the state token codec; the token format and Brainfuck tokens are unchanged.
 - `Esolang.Brainfuck.Processor` / `dotnet-brainfuck` / `dotnet-brainfuck-mcp`: whole-program execution (`BrainfuckProcessor.RunAsyncEnumerable`, `RunAndOutputStringAsync`, and the shared step engine behind the MCP `brainfuck_run` / `brainfuck_step` tools and the CLI bounded/step execution) now runs on an internal mutable machine (growable `byte[]` tape, switch dispatch, lazily precomputed bracket jump table) instead of allocating a command record per instruction and copying the whole tape on every cell write (`ImmutableArray.SetItem`) and tape growth (`Add`). The public surface is unchanged: `BrainfuckContext` still carries an `ImmutableArray<byte>` tape, the `SequenceCommands` records still execute single instructions against a context, and event order, step counting, input/output accounting, cancellation points, unmatched-bracket fall-through, and state-token contents are preserved (the immutable context is materialized only at observation boundaries such as a step-engine stop point). Measured with `GC.GetAllocatedBytesForCurrentThread` (Release, .NET 11, processor instance reused so its bracket jump table is cached after the first run): Hello World (906 steps) via `RunAndOutputStringAsync` drops from 58,360 to 320 allocated bytes per run, a 66,666-step loop program from 4,231,616 to 296 bytes, and 20,000 increments on a 513-cell tape from 12,011,025 to 2,457 bytes; the step engine (including parsing) drops from 59,928 to 2,728 bytes for Hello World.
 
 ### Fixed
@@ -267,7 +270,8 @@ This is the stable 4.0.0 release, consolidating the changes developed during the
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.1...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0
 [4.0.0-alpha.2]: https://github.com/Esolang-NET/Brainfuck/compare/v3.2.2...v4.0.0-alpha.2
