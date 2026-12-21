@@ -85,13 +85,9 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
         {
             return new(RunToString(input, cancellationToken));
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return new(Task.FromCanceled<string?>(cancellationToken));
-        }
         catch (Exception ex)
         {
-            return Faulted(ex);
+            return ex is OperationCanceledException && cancellationToken.IsCancellationRequested ? new(Task.FromCanceled<string?>(cancellationToken)) : Faulted(ex);
         }
     }
 
