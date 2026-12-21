@@ -1,3 +1,4 @@
+using Esolang.Brainfuck.Parser;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -29,7 +30,7 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
     /// Initializes the processor from source code.
     /// </summary>
     /// <param name="source">The Brainfuck source.</param>
-    public BrainfuckProcessor(string source) : this(source, new()) { }
+    public BrainfuckProcessor(string source) : this(source, new BrainfuckOptions()) { }
 
     /// <summary>
     /// Initializes the processor from source code and syntax options.
@@ -46,6 +47,19 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
     /// <param name="sourceOptions">The syntax options.</param>
     public BrainfuckProcessor(string source, BrainfuckOptions sourceOptions)
         : this(SourceToSequences(source, sourceOptions)) { }
+    /// <summary>
+    /// Creates a processor from source code written in an alphabet.
+    /// This is a factory rather than a constructor overload so
+    /// existing calls such as
+    /// <c>new BrainfuckProcessor(source, null)</c> or target-typed
+    /// <c>new()</c> options stay unambiguous.
+    /// </summary>
+    /// <param name="source">The Brainfuck source.</param>
+    /// <param name="alphabet">The alphabet the source is written in.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="alphabet"/> is null.</exception>
+    public static BrainfuckProcessor FromAlphabet(string source, BrainfuckAlphabet alphabet)
+        => new(BrainfuckSequenceEnumerable.FromAlphabet(source, alphabet).Select(v => v.Sequence).ToArray().AsMemory());
+
     static ReadOnlyMemory<BrainfuckSequence> SourceToSequences(string source, IBrainfuckOptions? sourceOptions)
         => new BrainfuckSequenceEnumerable(source, sourceOptions).Select(v => v.Sequence).ToArray().AsMemory();
     static ReadOnlyMemory<BrainfuckSequence> SourceToSequences(string source, BrainfuckOptions sourceOptions)

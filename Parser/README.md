@@ -45,6 +45,25 @@ foreach (var (sequence, syntax) in sequences)
 | Begin | `[` |
 | End | `]` |
 
+## Alphabets
+
+`BrainfuckAlphabet` (in the `Esolang.Brainfuck.Parser` namespace) is a validated, self-contained set of the eight command tokens, with predefined presets and custom creation:
+
+```cs
+using Esolang.Brainfuck;
+using Esolang.Brainfuck.Parser;
+
+var ook = BrainfuckAlphabet.Ook;               // the Ook! dialect
+var standard = BrainfuckAlphabet.Standard;     // > < + - . , [ ]
+var custom = BrainfuckAlphabet.Create(
+    "a", "b", "c", "d", "e", "f", "g", "h");   // validated custom tokens
+var fromSyntax = BrainfuckAlphabet.FromSyntax(Esolang.Brainfuck.Parser.BrainfuckSyntax.Ook);
+
+var sequences = BrainfuckSequenceEnumerable.FromAlphabet("Ook. Ook. Ook! Ook.", ook);
+```
+
+Custom tokens must be non-empty and pairwise distinct (prefix tokens are allowed and resolved by longest match). This differs from the legacy `BrainfuckOptions` form, which remains available unchanged: there, an empty string disables a command and duplicates keep the parser's deterministic resolution, so options that disable a command have no alphabet form. Convert between the forms with `BrainfuckAlphabet.ToOptions()` and `BrainfuckAlphabet.FromOptions(...)` (the latter throws for disabled or duplicate commands). `BrainfuckProcessor.FromAlphabet(source, BrainfuckAlphabet.Ook)` runs a program written in an alphabet (a factory, not a constructor overload, so existing `new BrainfuckProcessor(source, null)` calls stay unambiguous). Note that the generator emits its own internal `Esolang.Brainfuck.BrainfuckSyntax` for attribute use; when both `Esolang.Brainfuck` and `Esolang.Brainfuck.Parser` are imported, the unqualified name `BrainfuckSyntax` is ambiguous, so qualify it as in the example above.
+
 ## Behavior Notes
 
 - Parsing is tokenization-focused. Non-command text is returned as `BrainfuckSequence.Comment`.
