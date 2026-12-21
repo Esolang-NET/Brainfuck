@@ -31,7 +31,7 @@ public partial class MethodGenerator
         if (status.HasError) throw new ArgumentException("invalid status.", nameof(status));
         var methodSymbol = status.MethodSymbol;
         var (openingDefinitionCode, codeForClosingDefinition) = Utils.GenerateOpeningClosingTypeDefinitionCode(methodSymbol);
-        var methodModifier = $"{SyntaxFacts.GetText(methodSymbol.DeclaredAccessibility)}{(methodSymbol.IsStatic ? " static" : string.Empty)} partial";
+        var methodModifier = DeclarationModifiers(status);
         InternalOptions writeOption = new(
             Space: SPACE,
             VariableStack: STACK_NAME,
@@ -51,7 +51,7 @@ public partial class MethodGenerator
         var generatedSourceCode = $$"""
             {{openingDefinitionCode}}
             {{SPACE}}{{GeneratedCodeAttributeSource}}
-            {{SPACE}}{{methodModifier}} {{withAsync}} {{returnTypeSyntax}} {{methodSymbol.Name}}({{status.ParameterOptions.Value.ParameterSymbols}})
+            {{SPACE}}{{methodModifier}} {{withAsync}} {{returnTypeSyntax}} {{methodSymbol.Name}}{{TypeParameterList(methodSymbol)}}({{status.ParameterOptions.Value.ParameterSymbols}}){{ConstraintClauses(methodSymbol)}}
             {{SPACE}}{
             {{methodBodyCode}}
             {{SPACE}}}
@@ -76,18 +76,19 @@ public partial class MethodGenerator
         var errorId = description.Id;
         var methodSymbol = status.MethodSymbol;
         var sb = new StringBuilder();
-        var (openingDefinitionCode, codeForClosingDefinition) = Utils.GenerateOpeningClosingTypeDefinitionCode(methodSymbol);
+        var (openingDefinitionCode, codeForClosingDefinition) =
+            Utils.GenerateOpeningClosingTypeDefinitionCode(methodSymbol, includeUnsafeContainingTypes: true);
         sb.Append($$"""
         {{openingDefinitionCode}}
         """);
 
         sb.Append(SPACE).Append(GeneratedCodeAttributeSource).AppendLine();
-        var accessibility = $"{SyntaxFacts.GetText(methodSymbol.DeclaredAccessibility)}{(methodSymbol.IsStatic ? " static" : string.Empty)}";
         var returnType = methodSymbol.ReturnType.ToDisplayString(FullyQualifiedNullableFormat);
         var parameters = string.Join(", ", methodSymbol.Parameters.Select(FormatParameter));
 
-        sb.Append(SPACE).Append(accessibility).Append(" partial ").Append(returnType)
-          .Append(' ').Append(methodSymbol.Name).Append('(').Append(parameters).AppendLine(")");
+        sb.Append(SPACE).Append(DeclarationModifiers(status)).Append(' ').Append(returnType)
+          .Append(' ').Append(methodSymbol.Name).Append(TypeParameterList(methodSymbol))
+          .Append('(').Append(parameters).Append(')').Append(ConstraintClauses(methodSymbol)).AppendLine();
         sb.Append($$"""
         {{SPACE}}{
         {{SPACE}}{{SPACE}}throw new global::System.NotImplementedException("{{errorId}}: {{message}}");
@@ -114,6 +115,86 @@ public partial class MethodGenerator
             return $"{paramsPrefix}{modifier}{typeName} {parameter.Name}";
         }
     }
+    // Modifiers of the generated implementing declaration. They must
+    // match the defining declaration: accessibility only when it was
+    // written (a classic partial method omits it, and adding the
+    // implicit private is CS8799), plus static, unsafe (CS0764), and
+    // readonly (CS8663) when present.
+    static string DeclarationModifiers(in Status status)
+    {
+        var modifiers = new List<string>();
+        if (status.HasExplicitAccessibility)
+            modifiers.Add(SyntaxFacts.GetText(status.MethodSymbol.DeclaredAccessibility));
+        if (status.MethodSymbol.IsStatic)
+            modifiers.Add("static");
+        if (status.IsUnsafe)
+            modifiers.Add("unsafe");
+        if (status.IsReadOnly)
+            modifiers.Add("readonly");
+        modifiers.Add("partial");
+        return string.Join(" ", modifiers);
+    }
+
+    // The implementing partial declaration must repeat the defining
+    // declaration's type parameter list and constraints, or the
+    // consumer's build fails: omitting the list leaves the
+    // implementation unmatched (CS0759/CS8795), omitting a
+    // constraint is CS0761, and a nullability-only difference
+    // (class? versus class, notnull omitted) is CS8667. Names go
+    // through ToDisplayString so a keyword type parameter (@event)
+    // keeps its @ in the generated code.
+    static string TypeParameterList(IMethodSymbol methodSymbol)
+        => methodSymbol.TypeParameters.Length == 0
+            ? string.Empty
+            : "<" + string.Join(", ", methodSymbol.TypeParameters.Select(static parameter =>
+                parameter.ToDisplayString(FullyQualifiedNullableFormat))) + ">";
+
+    static string ConstraintClauses(IMethodSymbol methodSymbol)
+    {
+        var builder = new StringBuilder();
+        foreach (var parameter in methodSymbol.TypeParameters)
+        {
+            if (ConstraintText(parameter) is { } constraints)
+            {
+                builder.Append(" where ")
+                    .Append(parameter.ToDisplayString(FullyQualifiedNullableFormat))
+                    .Append(" : ")
+                    .Append(constraints);
+            }
+        }
+        return builder.ToString();
+    }
+
+    // Constraint list for one type parameter, in the only order the
+    // language allows: the primary constraint (class/struct/
+    // unmanaged/notnull) first, then base-type and interface
+    // constraints, then new(), then the allows ref struct
+    // anti-constraint last. Null when the parameter is unconstrained.
+    static string? ConstraintText(ITypeParameterSymbol parameter)
+    {
+        var constraints = new List<string>();
+        // unmanaged implies struct (both flags are set), and the two
+        // cannot be written together, so unmanaged wins.
+        if (parameter.HasUnmanagedTypeConstraint)
+            constraints.Add("unmanaged");
+        else if (parameter.HasValueTypeConstraint)
+            constraints.Add("struct");
+        else if (parameter.HasReferenceTypeConstraint)
+            constraints.Add(
+                parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated
+                    ? "class?"
+                    : "class");
+        else if (parameter.HasNotNullConstraint)
+            constraints.Add("notnull");
+        constraints.AddRange(parameter.ConstraintTypes.Select(static type =>
+            type.ToDisplayString(FullyQualifiedNullableFormat)));
+        if (parameter.HasConstructorConstraint)
+            constraints.Add("new()");
+        if (parameter.AllowsRefLikeType)
+            constraints.Add("allows ref struct");
+        return constraints.Count == 0 ? null : string.Join(", ", constraints);
+    }
+
     // FullyQualifiedFormat drops nullable reference type annotations,
     // which would make the generated partial declaration disagree with
     // the user's declaration (CS8611) for e.g. TextReader? parameters.
@@ -790,6 +871,9 @@ public partial class MethodGenerator
              or MethodReturnKind.IAsyncEnumerableByte;
 
         public readonly IMethodSymbol MethodSymbol { get; }
+        public readonly bool HasExplicitAccessibility { get; }
+        public readonly bool IsUnsafe { get; }
+        public readonly bool IsReadOnly { get; }
         public readonly Compilation Compilation { get; }
         public readonly KnownTypes Types { get; }
         public Status(SourceProductionContext context, GeneratorAttributeSyntaxContext source, LanguageVersion currentLanguageVersion, Compilation compilation, KnownTypes types)
@@ -800,6 +884,13 @@ public partial class MethodGenerator
             var methodSymbol = (IMethodSymbol)source.TargetSymbol;
             MethodSymbol = methodSymbol;
             var methodDeclarationSyntax = (MethodDeclarationSyntax)source.TargetNode;
+            HasExplicitAccessibility = methodDeclarationSyntax.Modifiers.Any(static modifier => modifier.Kind() is
+                SyntaxKind.PublicKeyword or SyntaxKind.ProtectedKeyword
+                or SyntaxKind.InternalKeyword or SyntaxKind.PrivateKeyword);
+            IsUnsafe = methodDeclarationSyntax.Modifiers.Any(
+                static modifier => modifier.IsKind(SyntaxKind.UnsafeKeyword));
+            IsReadOnly = methodDeclarationSyntax.Modifiers.Any(
+                static modifier => modifier.IsKind(SyntaxKind.ReadOnlyKeyword));
             if (!IsLanguageVersionAtLeastCSharp9(currentLanguageVersion))
             {
                 LanguageVersionTooLow = true;

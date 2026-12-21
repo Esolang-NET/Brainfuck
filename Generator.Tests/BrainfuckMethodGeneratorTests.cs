@@ -59,7 +59,7 @@ public class MethodGeneratorTests
         }
         var compilation = CSharpCompilation.Create("generatortest",
             references: references,
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         baseCompilation = compilation;
     }
 
@@ -1829,5 +1829,380 @@ public class MethodGeneratorTests
         await Assert.That(diagnostics).IsEmpty();
         // Only the attribute definition tree is added; no generated methods file.
         await Assert.That(outputCompilation.SyntaxTrees).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task GenericMethodConstraints_GenerateCompilableCode(CancellationToken CancellationToken)
+    {
+        // The generated implementation must repeat the type parameter
+        // list and every constraint of the defining declaration:
+        // omitting the list leaves the implementation unmatched
+        // (CS0759/CS8795), omitting a constraint is CS0761, and a
+        // nullability-only difference (class? versus class, notnull
+        // omitted) is CS8667, so warnings fail this test too.
+        var printA = new string('+', 65) + ".";
+        var source = $$"""
+            using Esolang.Brainfuck;
+            using System;
+            using System.Collections.Generic;
+            #nullable enable
+            namespace TestProject;
+            public static partial class Sample
+            {
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Unconstrained<T>();
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Reference<T>() where T : class;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NullableReference<T>() where T : class?;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Value<T>() where T : struct;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NotNull<T>() where T : notnull;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NotNullDisposable<T>()
+                    where T : notnull, IDisposable;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Unmanaged<T>() where T : unmanaged;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Constructible<T>() where T : new();
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Base<T>() where T : Exception;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Disposable<T>() where T : IDisposable;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NullableDisposable<T>()
+                    where T : IDisposable?;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? ReferenceDisposableConstructible<T>()
+                    where T : class, IDisposable, new();
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? ValueComparable<T>()
+                    where T : struct, IComparable<T>;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NullableSequence<T>()
+                    where T : IEnumerable<string?>;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Multiple<T, U>()
+                    where T : class where U : struct;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? TypeParameter<T, U>()
+                    where T : U where U : class;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Keyword<@event>() where @event : class;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? EnumConstraint<T>() where T : Enum;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? DelegateConstraint<T>() where T : Delegate;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NullableBase<T>() where T : Exception?;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NullableTypeParameter<T, U>()
+                    where T : U? where U : class;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NullableTypeParameterNullable<T, U>()
+                    where T : U? where U : class?;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? BaseDisposableConstructible<T>()
+                    where T : Exception, IDisposable, new();
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NullableReferenceDisposableConstructible<T>()
+                    where T : class?, IDisposable?, new();
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? UnmanagedComparable<T>()
+                    where T : unmanaged, IComparable<T>;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial System.Threading.Tasks.Task<string?> AsyncRun<T>()
+                    where T : class;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial IAsyncEnumerable<byte> StreamRun<T>()
+                    where T : class;
+
+                // Classic partial method (no accessibility) with a
+                // constraint: the implementation repeats the constraint
+                // and still omits accessibility.
+                [GenerateBrainfuckMethod("+")]
+                static partial void Classic<T>() where T : class;
+
+                public static void RunClassic() => Classic<string>();
+
+                // Explicit private is not the classic form: the
+                // implementation repeats the accessibility.
+                [GenerateBrainfuckMethod("{{printA}}")]
+                private static partial string? PrivateRun<T>() where T : class;
+
+                public static string? RunPrivate() => PrivateRun<string>();
+
+                // unsafe must match between the declarations (CS0764).
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static unsafe partial string? UnsafeRun<T>() where T : class;
+            }
+
+            public partial struct ReadonlySample
+            {
+                // readonly must match between the declarations (CS8663).
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public readonly partial string? RunReadonly<T>() where T : class;
+            }
+
+            // Containing-type constraints stay on the user's partial
+            // part only; the generated part repeats just the type
+            // parameter list.
+            public partial class Constrained<T> where T : class, IDisposable, new()
+            {
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public partial string? Run();
+
+                // A method constraint may name the containing type's
+                // type parameter.
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public partial string? RunGeneric<U>() where U : T;
+            }
+
+            // An unsafe containing type must not make the generated
+            // part unsafe: await/yield in the body would fail with
+            // CS4004/CS1629. Supported signatures never name pointer
+            // types, so the success path needs no unsafe context.
+            public unsafe partial class UnsafeSample
+            {
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial System.Threading.Tasks.Task<string?> RunAsync<T>()
+                    where T : class;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial IAsyncEnumerable<byte> RunStream<T>()
+                    where T : class;
+            }
+
+            // A method in a readonly struct is implicitly readonly,
+            // but the defining declaration carries no readonly
+            // modifier, so the implementation must not add one.
+            public readonly partial struct ReadonlyStructSample
+            {
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public partial string? Run<T>() where T : class;
+            }
+
+            // A keyword-named containing type parameter keeps its @
+            // in the generated partial part.
+            public partial class KeywordConstrained<@event> where @event : class
+            {
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public partial string? Run();
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
+            var generated = outputCompilation.SyntaxTrees
+                .Single(v => v.FilePath.EndsWith(MethodGenerator.GeneratedMethodsFileName, StringComparison.Ordinal))
+                .ToString();
+            await Assert.That(generated).Contains(
+                "where T : class, global::System.IDisposable, new()");
+            await Assert.That(generated).Contains("where @event : class");
+            var (context, assembly) = await Emit(outputCompilation, cancellationToken: CancellationToken);
+            using (context)
+            {
+                var sample = assembly.GetType("TestProject.Sample")!;
+                await Assert.That(sample.GetMethod("Reference")!
+                    .MakeGenericMethod(typeof(string)).Invoke(null, null)).IsEqualTo("A");
+                await Assert.That(sample.GetMethod("Multiple")!
+                    .MakeGenericMethod(typeof(string), typeof(int)).Invoke(null, null))
+                    .IsEqualTo("A");
+                await Assert.That(sample.GetMethod("Keyword")!
+                    .MakeGenericMethod(typeof(string)).Invoke(null, null)).IsEqualTo("A");
+            }
+        }
+        catch (AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+
+#if NET
+    [Test]
+    public async Task GenericMethodRuntimeGatedConstraints_GenerateCompilableCode(CancellationToken CancellationToken)
+    {
+        // allows ref struct needs C# 13 and a runtime with by-ref-like
+        // generics, and a partial method implementation inside an
+        // interface is a default interface implementation; both are
+        // CS9240/CS8701 on net48, so this runs on the .NET hosts only.
+        // The interface case also pins variance copying (out T) with
+        // the containing-type constraint staying on the user's part.
+        var printA = new string('+', 65) + ".";
+        var source = $$"""
+            using Esolang.Brainfuck;
+            using System;
+            #nullable enable
+            namespace TestProject;
+            public static partial class Sample
+            {
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? Allows<T>() where T : allows ref struct;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? DisposableAllows<T>()
+                    where T : IDisposable, allows ref struct;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? ConstructibleAllows<T>()
+                    where T : new(), allows ref struct;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? ValueAllows<T>()
+                    where T : struct, allows ref struct;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? NotNullAllows<T>()
+                    where T : notnull, allows ref struct;
+
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public static partial string? TypeParameterAllows<T, U>()
+                    where T : U, allows ref struct where U : allows ref struct;
+            }
+
+            public partial interface ISample<out T> where T : class
+            {
+                [GenerateBrainfuckMethod("{{printA}}")]
+                public partial string? Run();
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(
+            source,
+            out var outputCompilation,
+            out var diagnostics,
+            LanguageVersion.CSharp13,
+            CancellationToken);
+        try
+        {
+            await AssertNoErrors(diagnostics, outputCompilation, CancellationToken);
+            var generated = outputCompilation.SyntaxTrees
+                .Single(v => v.FilePath.EndsWith(MethodGenerator.GeneratedMethodsFileName, StringComparison.Ordinal))
+                .ToString();
+            await Assert.That(generated).Contains(
+                "where T : global::System.IDisposable, allows ref struct");
+            var (context, assembly) = await Emit(outputCompilation, cancellationToken: CancellationToken);
+            using (context)
+            {
+                var sample = assembly.GetType("TestProject.Sample")!;
+                await Assert.That(sample.GetMethod("Allows")!
+                    .MakeGenericMethod(typeof(int)).Invoke(null, null)).IsEqualTo("A");
+            }
+        }
+        catch (AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
+    }
+#endif
+
+    [Test]
+    public async Task GenericMethodConstraints_ErrorStubStillCompiles(CancellationToken CancellationToken)
+    {
+        // The throwing stub for a rejected signature goes through the
+        // same type-parameter and constraint emission.
+        var source = """
+            using Esolang.Brainfuck;
+            using System;
+            #nullable enable
+            namespace TestProject;
+            public static partial class Sample
+            {
+                [GenerateBrainfuckMethod("+")]
+                public static partial double Broken<T>() where T : class, IDisposable;
+
+                [GenerateBrainfuckMethod("+")]
+                public static partial double BrokenNullable<T>() where T : class?, IDisposable?;
+
+                [GenerateBrainfuckMethod("+")]
+                public static partial double BrokenNotNull<T>() where T : notnull;
+
+                [GenerateBrainfuckMethod("+")]
+                public static partial T? BrokenIdentity<T>(T? value) where T : class?;
+
+                [GenerateBrainfuckMethod("+")]
+                static partial void BrokenClassic<T>(int value) where T : class;
+
+                [GenerateBrainfuckMethod("+")]
+                public static unsafe partial double BrokenUnsafe<T>(int* pointer)
+                    where T : class;
+
+                [GenerateBrainfuckMethod("+")]
+                public static partial double BrokenKeyword<@event>() where @event : class;
+            }
+
+            // The generated partial part of an unsafe containing type
+            // must itself be unsafe, or the stub's pointer parameter
+            // is outside an unsafe context (CS0214).
+            public unsafe partial class UnsafeSample
+            {
+                [GenerateBrainfuckMethod("+")]
+                public static partial double BrokenPointer<T>(int* pointer) where T : class;
+            }
+
+            public unsafe partial class UnsafeOuter
+            {
+                public partial class Inner
+                {
+                    [GenerateBrainfuckMethod("+")]
+                    public static partial double BrokenPointer<T>(int* pointer)
+                        where T : class;
+                }
+            }
+
+            public partial struct StructSample
+            {
+                [GenerateBrainfuckMethod("+")]
+                public readonly partial double BrokenReadonly<T>() where T : class;
+            }
+            """;
+        RunGeneratorsAndUpdateCompilation(source, out var outputCompilation, out var diagnostics, cancellationToken: CancellationToken);
+        try
+        {
+            await Assert.That(diagnostics.Any(
+                static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+                .IsTrue();
+            var compilationDiagnostics = outputCompilation.GetDiagnostics(CancellationToken)
+                .Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+                .ToArray();
+            await Assert.That(compilationDiagnostics).IsEmpty()
+                .Because("the error stub must compile; no CS0759/CS0761/CS8667 may leak from generated code");
+            var (context, _) = await Emit(outputCompilation, cancellationToken: CancellationToken);
+            using (context) { }
+        }
+        catch (AssertionException)
+        {
+            LogDiagnostics(diagnostics, outputCompilation, CancellationToken);
+            throw;
+        }
     }
 }
