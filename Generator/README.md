@@ -297,6 +297,56 @@ Processor (step events and the state token API) or the MCP/CLI step hosts
 (state tokens issued and resumed for you) instead of embedding it with
 the generator.
 
+## Alphabets and Shared Defaults
+
+The tokens that stand for the eight Brainfuck commands can be selected per method with `Syntax`, shared with `BrainfuckDefaults`, or given in the legacy token-field form. All three forms are supported; the legacy form is not obsolete.
+
+```cs
+using Esolang.Brainfuck;
+
+// Predefined alphabet: the Ook! dialect.
+partial class OokSample
+{
+    [GenerateBrainfuckMethod("Ook. Ook. Ook! Ook.", Syntax = BrainfuckSyntax.Ook)]
+    public static partial string? SampleMethod();
+}
+
+// Custom alphabet: Syntax = Custom with all eight token fields,
+// each non-empty and pairwise distinct (prefix tokens are allowed
+// and resolved by longest match).
+partial class CustomSample
+{
+    [GenerateBrainfuckMethod("ce", Syntax = BrainfuckSyntax.Custom,
+        IncrementPointer = "a", DecrementPointer = "b",
+        IncrementCurrent = "c", DecrementCurrent = "d",
+        Output = "e", Input = "f", Begin = "g", End = "h")]
+    public static partial string? SampleMethod();
+}
+
+// Shared defaults: every generated method in the type (including
+// nested types) or assembly uses this alphabet unless it specifies
+// its own.
+[BrainfuckDefaults(Syntax = BrainfuckSyntax.Ook)]
+partial class SharedSample
+{
+    [GenerateBrainfuckMethod("Ook. Ook. Ook! Ook.")]
+    public static partial string? SampleMethod();
+}
+
+// Legacy form: token fields without Syntax. Omitted fields take
+// the standard token, an empty field disables that command, and
+// duplicate tokens keep the parser's deterministic resolution.
+partial class LegacySample
+{
+    [GenerateBrainfuckMethod("A.", IncrementCurrent = "A")]
+    public static partial string? SampleMethod();
+}
+```
+
+Resolution order is method, then containing type from innermost to outermost, then assembly, then the standard alphabet (`> < + - . , [ ]`). Each scope is self-contained: tokens are never composed across scopes, so a custom alphabet requires all eight token fields in the scope that declares it. A `BrainfuckDefaults` that specifies nothing, an incomplete or invalid custom alphabet (including null or empty tokens), an undefined `Syntax` value, and token fields in `BrainfuckDefaults` without `Syntax = BrainfuckSyntax.Custom` are errors ([BF0013](Rules/BF0013.md)); a predefined `Syntax` combined with token fields in the same scope is an error ([BF0014](Rules/BF0014.md)). In a custom alphabet a null or empty token is an error, not a disabled command — disabling a command remains available through the legacy form.
+
+The same alphabet model is available at runtime as `BrainfuckAlphabet` in the Parser package (`Esolang.Brainfuck.Parser` namespace, with `Standard`/`Ook` presets and validated `Create`); the generator emits its own internal `Esolang.Brainfuck.BrainfuckSyntax` enum so generated methods do not require a Parser package reference. When a project references both packages and imports both `Esolang.Brainfuck` and `Esolang.Brainfuck.Parser`, the unqualified name `BrainfuckSyntax` is ambiguous; qualify the runtime enum as `Esolang.Brainfuck.Parser.BrainfuckSyntax` (attribute arguments keep using the generator's enum, resolved through the `Esolang.Brainfuck` import).
+
 ## Diagnostics
 
 | ID | Meaning |
@@ -313,6 +363,8 @@ the generator.
 | [BF0010](Rules/BF0010.md) | Language version too low (generated code requires C# 9.0 or later). |
 | [BF0011](Rules/BF0011.md) | Method must be partial. |
 | [BF0012](Rules/BF0012.md) | Output parameter provided but source does not contain the output command (Hidden). |
+| [BF0013](Rules/BF0013.md) | Invalid alphabet specification (Error). |
+| [BF0014](Rules/BF0014.md) | Conflicting specification (Error). |
 
 ## See also
 

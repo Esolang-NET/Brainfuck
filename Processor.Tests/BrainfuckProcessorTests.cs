@@ -1,3 +1,4 @@
+using Esolang.Brainfuck.Parser;
 using TUnit.Assertions.Enums;
 
 namespace Esolang.Brainfuck.Processor.Tests;
@@ -81,6 +82,16 @@ public class BrainfuckProcessorTests
         await Assert.That(context.StackIndex).IsGreaterThan(50);
         await Assert.That(context.Stack.Length).IsEqualTo(context.StackIndex + 1);
         await Assert.That(context.Stack.Take(context.StackIndex).All(v => v == 1)).IsTrue();
+    }
+
+    [Test]
+    public async Task BrainfuckProcessor_WithAlphabet_RunsOokProgram(CancellationToken CancellationToken)
+    {
+        var runner = BrainfuckProcessor.FromAlphabet("Ook. Ook. Ook! Ook.", BrainfuckAlphabet.Ook);
+        var actual = await runner.RunAndOutputStringAsync(cancellationToken: CancellationToken);
+        await Assert.That(actual).IsEqualTo("\u0001");
+        await Assert.That(() => BrainfuckProcessor.FromAlphabet("+.", null!))
+            .Throws<ArgumentNullException>();
     }
 
     [Test]
