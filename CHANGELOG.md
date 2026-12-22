@@ -6,6 +6,12 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.2] - 2026-12-22
+
+### Changed
+
+- Version set to `4.1.2`, aligned with the shared Abstractions 4.1.2 release. Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.1.2`, which escapes keyword names in binder expressions and fixes logger auto-detection accessibility.
+
 ### Added
 
 - `dotnet-brainfuck-mcp`: the MCP server is now also distributed as per-platform MCP Bundles (.mcpb) — `dotnet-brainfuck-mcp-<tag>-<rid>.mcpb` for `win-x64`, `linux-x64`, `osx-x64`, and `osx-arm64`, attached to each GitHub Release with build-provenance attestation — for bundle-capable MCP clients without a .NET SDK. Each bundle wraps the same standalone Native AOT executable as the release asset of that RID, with a manifest whose static `initialize` / `tools/list` responses are captured from the linux-x64 build (the tool definitions are platform-independent) and whose description points at the `dnx dotnet-brainfuck-mcp` fallback for platforms or architectures without a bundle. The MCP Registry submission now registers the four bundles (`registryType: "mcpb"`, asset URL and SHA-256 computed at publish time) alongside the existing NuGet package; the repository `server.json` remains NuGet-only.
@@ -290,7 +296,8 @@ This is the stable 4.0.0 release, consolidating the changes developed during the
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.1...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.2...HEAD
+[4.1.2]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.1...v4.1.2
 [4.1.1]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.0...v4.0.1

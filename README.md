@@ -2,7 +2,7 @@
 
 [![.NET](https://github.com/Esolang-NET/Brainfuck/actions/workflows/dotnet.yml/badge.svg)](https://github.com/Esolang-NET/Brainfuck/actions/workflows/dotnet.yml)
 
-> **Note:** This README describes 4.1.1. The step-execution and state-token
+> **Note:** This README describes 4.1.2. The step-execution and state-token
 > features below are new in 4.0.0 and are not available in 3.2.2.
 
 ## Quick Start (Generator)
