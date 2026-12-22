@@ -3,7 +3,7 @@
   "name": "io.github.Esolang-NET/brainfuck-mcp",
   "title": "Brainfuck (Esolang-NET)",
   "description": "Run, step, and inspect Brainfuck state via bounded MCP tools with state tokens.",
-  "version": "4.1.2",
+  "version": "4.2.0",
   "repository": {
     "url": "https://github.com/Esolang-NET/Brainfuck",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "nuget",
       "registryBaseUrl": "https://api.nuget.org/v3/index.json",
       "identifier": "dotnet-brainfuck-mcp",
-      "version": "4.1.2",
+      "version": "4.2.0",
       "runtimeHint": "dnx",
       "transport": {
         "type": "stdio"

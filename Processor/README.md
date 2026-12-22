@@ -2,13 +2,13 @@
 
 Brainfuck processor.
 
-> **Note:** This README describes 4.1.2. The step events
+> **Note:** This README describes 4.2.0. The step events
 > (`emitStepEvents`) and the state-token API below are new in 4.0.0 and
 > are not available in 3.2.2. State-to-JSON inspection
 > (`BrainfuckStateToken.TryInspect` / `ToStateJson`), the
 > `BrainfuckStateTokenSyntaxPolicy` decode overload, and the
 > `ReadOnlyMemory<char>` source constructors / `FromAlphabet` form
-> were added after 4.1.2 and are not yet released.
+> are new in 4.2.0.
 
 ## Install
 
