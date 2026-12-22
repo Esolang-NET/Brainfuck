@@ -572,8 +572,11 @@ public class StepCommandTests
     }
 
     [Test]
-    public async Task CliCustomSyntaxToken_McpRejectsIt()
+    public async Task CliCustomSyntaxToken_McpResumesIt()
     {
+        // A custom alphabet token issued by the CLI resumes in the
+        // MCP tools: the token stores its syntax, so no syntax
+        // argument is needed on resume.
         var paused = await RunCli(
             "step", "AAB",
             "--syntax-increment-current", "A", "--syntax-output", "B",
@@ -581,11 +584,35 @@ public class StepCommandTests
         var token = StateTokenOf(paused);
 
         var mcpStep = await BrainfuckMcpTools.StepAsync(state: token, advanceSteps: 10);
-        await Assert.That(mcpStep.Status).IsEqualTo("invalid_request");
-        await Assert.That(mcpStep.Error ?? string.Empty).Contains("custom syntax");
+        await Assert.That(mcpStep.Status).IsEqualTo("completed");
+        await Assert.That(mcpStep.OutputBase64).IsEqualTo("Ag==");
 
         var mcpRun = await BrainfuckMcpTools.RunAsync(state: token);
-        await Assert.That(mcpRun.Status).IsEqualTo("invalid_request");
+        await Assert.That(mcpRun.Status).IsEqualTo("completed");
+        await Assert.That(mcpRun.OutputBase64).IsEqualTo("Ag==");
+    }
+
+    [Test]
+    public async Task CliLegacySyntaxToken_McpRejectsResumeButInspects()
+    {
+        // A legacy syntax (here every command but + and . disabled)
+        // is CLI-only: the MCP tools reject it on resume, while
+        // brainfuck_state and the CLI state subcommand inspect it.
+        var paused = await RunCli(
+            "step", "++.",
+            "--syntax-no-use-default-value",
+            "--syntax-increment-current", "+", "--syntax-output", ".",
+            "--steps", "1", "--json");
+        var token = StateTokenOf(paused);
+
+        var mcpStep = await BrainfuckMcpTools.StepAsync(state: token, advanceSteps: 10);
+        await Assert.That(mcpStep.Status).IsEqualTo("invalid_request");
+        await Assert.That(mcpStep.Error ?? string.Empty).Contains("legacy syntax");
+
+        var inspected = await BrainfuckMcpTools.StateAsync(state: token);
+        await Assert.That(inspected.Status).IsEqualTo("ok");
+        await Assert.That(inspected.State?.CustomAlphabet?.Input)
+            .IsEqualTo(string.Empty);
     }
 
     [Test]
@@ -614,6 +641,9 @@ public class StepCommandTests
             .IsTrue();
         await Assert.That(binder.HasExplicitSyntaxOptions(
                 root.Parse(["--syntax-increment-current", "A", "step", "AA"])))
+            .IsTrue();
+        await Assert.That(binder.HasExplicitSyntaxOptions(
+                root.Parse(["step", "++", "--syntax-preset", "ook"])))
             .IsTrue();
     }
 

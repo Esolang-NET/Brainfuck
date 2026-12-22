@@ -63,19 +63,26 @@ Programs supplied at runtime can be executed with bounds and resumed from
 an opaque state token, through either host:
 
 - **MCP** (`dotnet-brainfuck-mcp`): the `brainfuck_run` tool runs a program
-  to completion or to a step/time/output limit, and `brainfuck_step`
+  to completion or to a step/time/output limit, `brainfuck_step`
   executes up to a step count and returns the machine state (tape window,
-  pointer, next/last instruction) for debugging. Continuable results carry
-  a `stateToken` that resumes execution in either tool. See the
+  pointer, next/last instruction) for debugging, and `brainfuck_state`
+  inspects a state token read-only as short-key JSON. Continuable results
+  carry a `stateToken` that resumes execution in either execution tool.
+  Both execution tools accept a `syntax` argument (`standard`, `ook`, or
+  `custom` with an `alphabet` object). See the
   [MCP README](./Interpreter.Mcp/README.md).
 - **CLI** (`dotnet-brainfuck`): the `step` subcommand is the CLI counterpart
   of `brainfuck_step` (same semantics and, with `--json`, the same result
-  shape), and bounded root execution (`--state` / `--max-steps`) mirrors
-  `brainfuck_run`. See the [CLI README](./Interpreter/README.md).
+  shape), bounded root execution (`--state` / `--max-steps`) mirrors
+  `brainfuck_run`, and the `state` subcommand prints a token's contents as
+  the same short-key JSON envelope `brainfuck_state` returns. Syntax is
+  selected with `--syntax-preset standard|ook` plus individual
+  `--syntax-*` overrides. See the [CLI README](./Interpreter/README.md).
 
 State tokens are interchangeable between the CLI and the MCP server, with
-one exception: custom-syntax tokens issued by the CLI resume only in the
-CLI, because the MCP tools are default-syntax only. The Processor exposes
+one exception: a legacy-syntax token (a disabled or duplicate command
+token) resumes only in the CLI among the tools, because the
+MCP tools speak alphabets only; inspecting such a token works in both. The Processor exposes
 the same machinery in-process (`emitStepEvents` step events and the
 `BrainfuckStateToken` API); see the
 [Processor README](./Processor/README.md).
@@ -90,7 +97,7 @@ the same machinery in-process (`emitStepEvents` step events and the
 | `TextReader` / `PipeReader` input (Adapter) | ✅ |
 | `TextWriter` / `PipeWriter` output (Adapter) | ✅ |
 | Bounded step execution + state tokens (CLI / MCP / Processor) | ✅ |
-| MCP server (`brainfuck_run` / `brainfuck_step`) | ✅ |
+| MCP server (`brainfuck_run` / `brainfuck_step` / `brainfuck_state`) | ✅ |
 
 ## Install
 
@@ -119,7 +126,7 @@ selects the matching build automatically.
 | Parse source into sequence tokens | Esolang.Brainfuck.Parser |
 | Execute Brainfuck in-process (Event-based) | Esolang.Brainfuck.Processor |
 | Run Brainfuck from CLI (including `step` debugging and state-token resume) | dotnet-brainfuck |
-| Run Brainfuck from AI agents (MCP `brainfuck_run` / `brainfuck_step`) | dotnet-brainfuck-mcp |
+| Run Brainfuck from AI agents (MCP `brainfuck_run` / `brainfuck_step` / `brainfuck_state`) | dotnet-brainfuck-mcp |
 
 ## License
 

@@ -3,6 +3,7 @@ using Esolang.Brainfuck.Processor;
 using Esolang.Interpreter;
 using System.CommandLine;
 using System.Text;
+using System.Text.Json;
 
 
 namespace Esolang.Brainfuck.Interpreter;
@@ -25,12 +26,16 @@ public static class BrainfuckInterpreterExtensions
         return command
                 .AddDefaultCommand(binder)
                 .AddParseCommand(binder)
-                .AddStepCommand(binder);
+                .AddStepCommand(binder)
+                .AddStateCommand(binder);
     }
     /// <summary>
     /// Adds global options that represent Brainfuck syntax configuration.
     /// The options are recursive so they can be given before or after
     /// a subcommand (<c>parse</c> / <c>step</c>), not only at the root.
+    /// <c>--syntax-preset standard|ook</c> selects the base syntax the
+    /// individual <c>--syntax-*</c> options override; it cannot be
+    /// combined with <c>--syntax-no-use-default-value</c>.
     /// </summary>
     /// <param name="rootCommand">The target root command.</param>
     /// <returns>A binder that groups the added options.</returns>
@@ -44,6 +49,13 @@ public static class BrainfuckInterpreterExtensions
             Recursive = true,
         };
         rootCommand.Options.Add(noUseDefaultValue);
+        var preset = new Option<string?>("--syntax-preset")
+        {
+            DefaultValueFactory = _ => null,
+            Description = SR.Get("SyntaxPresetDescription"),
+            Recursive = true,
+        };
+        rootCommand.Options.Add(preset);
         var incrementPointer = new Option<string?>("--syntax-increment-pointer", "-sip")
         {
             DefaultValueFactory = _ => null,
@@ -99,7 +111,8 @@ public static class BrainfuckInterpreterExtensions
             output: output,
             input: input,
             begin: begin,
-            end: end
+            end: end,
+            preset: preset
         );
     }
     /// <summary>
@@ -165,6 +178,11 @@ public static class BrainfuckInterpreterExtensions
                 || timeoutMs is not null || maxOutputBytes is not null;
             if (!bounded)
             {
+                if (option.GetSyntaxValidationError(result) is { } syntaxError)
+                {
+                    result.InvocationConfiguration.Error.WriteLine(syntaxError);
+                    return 1;
+                }
                 if (source is null)
                 {
                     result.InvocationConfiguration.Error.WriteLine(
@@ -198,13 +216,14 @@ public static class BrainfuckInterpreterExtensions
     {
         var output = result.InvocationConfiguration.Output;
         var error = result.InvocationConfiguration.Error;
-        string? validationError = null;
-        if (state is null && source is null)
-            validationError = SR.Get("SourceOrStateRequiredError");
-        else if (maxSteps is < 0)
-            validationError = SR.Get("MaxStepsNegativeError");
-        else if (timeoutMs is <= 0 || maxOutputBytes is <= 0)
-            validationError = SR.Get("TimeoutOutputPositiveError");
+        var validationError = option.GetSyntaxValidationError(result)
+            ?? (state is null && source is null
+                ? SR.Get("SourceOrStateRequiredError")
+                : maxSteps is < 0
+                    ? SR.Get("MaxStepsNegativeError")
+                    : timeoutMs is <= 0 || maxOutputBytes is <= 0
+                        ? SR.Get("TimeoutOutputPositiveError")
+                        : null);
         if (validationError is not null)
             return BrainfuckStepDisplay.WriteRunResult(
                 BrainfuckStepEngine.InvalidRun(validationError), json, output, error);
@@ -224,7 +243,7 @@ public static class BrainfuckInterpreterExtensions
                     state, source, expectedOptions, inputBytes,
                     inputClosed || stdinClosed, maxSteps, timeoutMs,
                     maxOutputBytes, includeStateSource: true,
-                    allowCustomSyntax: true, maxSourceLength: int.MaxValue,
+                    BrainfuckStateTokenSyntaxPolicy.Any, maxSourceLength: int.MaxValue,
                     cancellationToken);
             return BrainfuckStepDisplay.WriteRunResult(runResult, json, output, error);
         }
@@ -249,8 +268,10 @@ public static class BrainfuckInterpreterExtensions
     /// (exit code 3) unless <c>--input-closed</c> declares it
     /// complete. Timeout and output limits apply only when
     /// <c>--timeout-ms</c> / <c>--max-output-bytes</c> are given.
-    /// Custom syntax (<c>--syntax-*</c>) is supported and stored in
-    /// issued state tokens, so resuming needs no syntax options.
+    /// Custom syntax (<c>--syntax-preset</c> and the individual
+    /// <c>--syntax-*</c> options) is supported and stored in issued
+    /// state tokens, so resuming needs no syntax options; explicitly
+    /// specifying a different syntax than the token's is an error.
     /// </summary>
     /// <param name="rootCommand">The target root command.</param>
     /// <param name="option">The syntax option binder.</param>
@@ -332,17 +353,18 @@ public static class BrainfuckInterpreterExtensions
         var requestedSteps = state is null
             ? Math.Max(0, steps ?? DefaultSteps)
             : Math.Max(0, advanceSteps ?? DefaultSteps);
-        string? validationError = null;
-        if (state is not null && steps is not null)
-            validationError = SR.Get("StepsAndStateError");
-        else if (state is null && advanceSteps is not null)
-            validationError = SR.Get("AdvanceStepsRequiresStateError");
-        else if (state is null && source is null)
-            validationError = SR.Get("SourceOrStateRequiredError");
-        else if (steps is < 0 || advanceSteps is < 0)
-            validationError = SR.Get("StepsNegativeError");
-        else if (timeoutMs is <= 0 || maxOutputBytes is <= 0)
-            validationError = SR.Get("TimeoutOutputPositiveError");
+        var validationError = option.GetSyntaxValidationError(result)
+            ?? (state is not null && steps is not null
+                ? SR.Get("StepsAndStateError")
+                : state is null && advanceSteps is not null
+                    ? SR.Get("AdvanceStepsRequiresStateError")
+                    : state is null && source is null
+                        ? SR.Get("SourceOrStateRequiredError")
+                        : steps is < 0 || advanceSteps is < 0
+                            ? SR.Get("StepsNegativeError")
+                            : timeoutMs is <= 0 || maxOutputBytes is <= 0
+                                ? SR.Get("TimeoutOutputPositiveError")
+                                : null);
         if (validationError is not null)
             return BrainfuckStepDisplay.WriteStepResult(
                 BrainfuckStepEngine.InvalidStep(validationError, requestedSteps),
@@ -363,7 +385,7 @@ public static class BrainfuckInterpreterExtensions
                     state, source, expectedOptions, inputBytes, requestedSteps,
                     inputClosed || stdinClosed, timeoutMs, maxOutputBytes,
                     includeStateSource: true,
-                    allowCustomSyntax: true, maxSourceLength: int.MaxValue,
+                    BrainfuckStateTokenSyntaxPolicy.Any, maxSourceLength: int.MaxValue,
                     cancellationToken);
             return BrainfuckStepDisplay.WriteStepResult(stepResult, json, output, error);
         }
@@ -453,6 +475,72 @@ public static class BrainfuckInterpreterExtensions
     };
 
     /// <summary>
+    /// Adds the <c>state</c> subcommand: inspect a state token
+    /// read-only and print its contents as the state JSON envelope
+    /// (one- or two-character keys, <see langword="null"/> /
+    /// <see langword="false"/> / <c>0</c> fields omitted; the same
+    /// envelope the MCP <c>brainfuck_state</c> tool returns in its
+    /// <c>state</c> field) on stdout. A hash-only token needs no
+    /// source (the envelope reports the stored hash; an optional
+    /// <c>--source</c> is checked against the token), a completed
+    /// state and a legacy syntax are reported as stored, and the
+    /// syntax options do not apply: the token carries its syntax
+    /// (an unknown preset name or a preset combined with
+    /// <c>--syntax-no-use-default-value</c> is still an error, as on
+    /// every surface). A malformed, tampered, or other-language
+    /// token prints the
+    /// <c>invalid_request</c> result JSON on stdout and exits
+    /// <c>1</c>.
+    /// </summary>
+    /// <param name="rootCommand">The target root command.</param>
+    /// <param name="option">The syntax option binder, used to validate the preset selection.</param>
+    /// <returns>The configured command.</returns>
+    /// <typeparam name="T">The type of the root command.</typeparam>
+    public static T AddStateCommand<T>(this T rootCommand, BrainfuckOptionBinder option)
+        where T : Command
+    {
+        var stateCommand = new Command("state", SR.Get("StateCommandDescription"));
+        var tokenArgument = new Argument<string>("token")
+        {
+            Description = SR.Get("StateTokenArgumentDescription"),
+        };
+        stateCommand.Arguments.Add(tokenArgument);
+        var sourceOption = new Option<string?>("--source")
+        {
+            Description = SR.Get("StateSourceOptionDescription"),
+            DefaultValueFactory = _ => null,
+            Recursive = false,
+        };
+        stateCommand.Options.Add(sourceOption);
+        stateCommand.SetAction((result, cancellationToken) =>
+        {
+            var output = result.InvocationConfiguration.Output;
+            if (option.GetSyntaxValidationError(result) is { } syntaxError)
+            {
+                output.WriteLine(JsonSerializer.Serialize(
+                    BrainfuckStepEngine.InvalidState(syntaxError),
+                    BrainfuckStepJsonContext.Default.BrainfuckStateResult));
+                return Task.FromResult(1);
+            }
+            var inspection = BrainfuckStepEngine.InspectState(
+                result.GetRequiredValue(tokenArgument),
+                result.GetValue(sourceOption),
+                maxSourceLength: int.MaxValue, maxTapeLength: int.MaxValue,
+                cancellationToken);
+            if (inspection.State is { } envelope)
+            {
+                output.WriteLine(envelope.ToJsonString());
+                return Task.FromResult(0);
+            }
+            output.WriteLine(JsonSerializer.Serialize(
+                inspection, BrainfuckStepJsonContext.Default.BrainfuckStateResult));
+            return Task.FromResult(1);
+        });
+        rootCommand.Add(stateCommand);
+        return rootCommand;
+    }
+
+    /// <summary>
     /// Adds a subcommand that prints parse results.
     /// </summary>
     /// <param name="rootCommand">The target root command.</param>
@@ -471,7 +559,11 @@ public static class BrainfuckInterpreterExtensions
         parseCommand.Arguments.Add(sourceArgument);
         parseCommand.SetAction((parseResult, cancellationToken) =>
         {
-
+            if (option.GetSyntaxValidationError(parseResult) is { } syntaxError)
+            {
+                parseResult.InvocationConfiguration.Error.WriteLine(syntaxError);
+                return Task.FromResult(1);
+            }
             var output = parseResult.InvocationConfiguration.Output;
             var o = option.GetValue(parseResult);
             var source = parseResult.GetRequiredValue(sourceArgument);

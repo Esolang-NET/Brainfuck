@@ -11,9 +11,10 @@ namespace Esolang.Brainfuck.Interpreter.Step;
 // NUL), output accounting, the reported machine state, and the
 // state tokens they issue and resume. Host policy stays with the
 // hosts: the MCP server passes its caps (step/time/output limits,
-// default syntax only, source length cap) as arguments, while the
-// CLI passes no caps unless the user asked for them and accepts
-// custom-syntax tokens, whose syntax is stored in the token.
+// alphabet-only syntax policy, source length cap) as arguments,
+// while the CLI passes no caps unless the user asked for them and
+// accepts every stored syntax, including a legacy syntax with a
+// disabled or duplicate command token.
 
 /// <summary>
 /// Stateless bounded execution of Brainfuck programs: run to
@@ -43,6 +44,40 @@ public static class BrainfuckStepEngine
     /// <returns>The invalid-request result.</returns>
     public static BrainfuckStepResult InvalidStep(string error, long requestedSteps)
         => new("invalid_request", string.Empty, string.Empty, 0, requestedSteps, false, 0, false, null, null, null, null, error);
+
+    /// <summary>
+    /// Builds an <c>invalid_request</c> state-inspection result.
+    /// </summary>
+    /// <param name="error">Why the request was rejected.</param>
+    /// <returns>The invalid-request result.</returns>
+    public static BrainfuckStateResult InvalidState(string error)
+        => new("invalid_request", null, error);
+
+    /// <summary>
+    /// Inspects a state token read-only as the state JSON envelope,
+    /// without resuming it. A hash-only token does not require the
+    /// source (the envelope reports the stored hash instead; a
+    /// supplied source is still checked against the token), a
+    /// completed state is accepted, and any stored syntax is
+    /// reported as stored, including a legacy syntax.
+    /// </summary>
+    /// <param name="state">State token to inspect.</param>
+    /// <param name="source">Caller-supplied source, when available; checked against the token.</param>
+    /// <param name="maxSourceLength">Maximum accepted source length in characters, checked before the source is re-parsed.</param>
+    /// <param name="maxTapeLength">Maximum stored trimmed tape length in cells; a longer tape is rejected before the envelope's tape array is built.</param>
+    /// <param name="cancellationToken">Host cancellation token; cancellation propagates as <see cref="OperationCanceledException"/>.</param>
+    /// <returns>The structured inspection result.</returns>
+    public static BrainfuckStateResult InspectState(
+        string state,
+        string? source,
+        int maxSourceLength,
+        int maxTapeLength,
+        CancellationToken cancellationToken = default)
+        => BrainfuckStateToken.TryInspect(
+                state, source, maxSourceLength, maxTapeLength,
+                cancellationToken, out var envelope, out var error)
+            ? new BrainfuckStateResult("ok", envelope, null)
+            : InvalidState(error);
 
     /// <summary>
     /// Runs a program from the start to completion or to a limit.
@@ -88,7 +123,7 @@ public static class BrainfuckStepEngine
     /// <param name="timeoutMs">Execution timeout in milliseconds, or <see langword="null"/> for no timeout.</param>
     /// <param name="maxOutputBytes">Maximum output bytes returned by this call, or <see langword="null"/> for no output limit.</param>
     /// <param name="includeStateSource">Whether an issued state token embeds the source.</param>
-    /// <param name="allowCustomSyntax">Whether a token carrying a custom syntax may resume (the CLI allows it, the default-syntax-only MCP tools do not).</param>
+    /// <param name="syntaxPolicy">Which stored syntaxes may resume (the CLI accepts every syntax; the MCP tools accept an alphabet but reject a legacy syntax).</param>
     /// <param name="maxSourceLength">Maximum accepted source length in characters, checked before the source is re-parsed.</param>
     /// <param name="cancellationToken">Host cancellation token.</param>
     /// <returns>The structured run result.</returns>
@@ -102,7 +137,7 @@ public static class BrainfuckStepEngine
         int? timeoutMs,
         long? maxOutputBytes,
         bool includeStateSource,
-        bool allowCustomSyntax,
+        BrainfuckStateTokenSyntaxPolicy syntaxPolicy,
         int maxSourceLength,
         CancellationToken cancellationToken)
     {
@@ -111,8 +146,9 @@ public static class BrainfuckStepEngine
         // host would reject is never resumed and re-issued under a
         // different syntax.
         if (!BrainfuckStateToken.TryDecode(
-                state, source, allowCustomSyntax,
-                maxSourceLength, out var snapshot, out var error))
+                state, source, syntaxPolicy,
+                maxSourceLength, cancellationToken,
+                out var snapshot, out var error))
             return InvalidRun(error);
         var resumed = snapshot!;
         if (expectedOptions is { } expected && !SyntaxEquals(expected, resumed.Options))
@@ -177,7 +213,7 @@ public static class BrainfuckStepEngine
     /// <param name="timeoutMs">Execution timeout in milliseconds, or <see langword="null"/> for no timeout.</param>
     /// <param name="maxOutputBytes">Maximum output bytes returned by this call, or <see langword="null"/> for no output limit.</param>
     /// <param name="includeStateSource">Whether an issued state token embeds the source.</param>
-    /// <param name="allowCustomSyntax">Whether a token carrying a custom syntax may resume.</param>
+    /// <param name="syntaxPolicy">Which stored syntaxes may resume.</param>
     /// <param name="maxSourceLength">Maximum accepted source length in characters, checked before the source is re-parsed.</param>
     /// <param name="cancellationToken">Host cancellation token.</param>
     /// <returns>The structured step result.</returns>
@@ -191,15 +227,16 @@ public static class BrainfuckStepEngine
         int? timeoutMs,
         long? maxOutputBytes,
         bool includeStateSource,
-        bool allowCustomSyntax,
+        BrainfuckStateTokenSyntaxPolicy syntaxPolicy,
         int maxSourceLength,
         CancellationToken cancellationToken)
     {
         // As in ResumeRunAsync, the syntax and source-length checks
         // run during decoding, before re-parsing.
         if (!BrainfuckStateToken.TryDecode(
-                state, source, allowCustomSyntax,
-                maxSourceLength, out var snapshot, out var error))
+                state, source, syntaxPolicy,
+                maxSourceLength, cancellationToken,
+                out var snapshot, out var error))
             return InvalidStep(error, advanceSteps);
         var resumed = snapshot!;
         // Saturate instead of overflowing: the CLI has no advance
@@ -280,7 +317,7 @@ public static class BrainfuckStepEngine
         try
         {
             machine = new BrainfuckMachine(initialContext ?? new BrainfuckContext(
-                new BrainfuckSequenceEnumerable(source, options)
+                new BrainfuckSequenceEnumerable(source, options, token)
                     .Select(static v => v.Sequence)
                     .ToArray()
                     .AsMemory(),
@@ -421,7 +458,7 @@ public static class BrainfuckStepEngine
             // parse the source here so a fault still reports
             // runtime_error with an empty state.
             machine = new BrainfuckMachine(initialContext ?? new BrainfuckContext(
-                new BrainfuckSequenceEnumerable(source, options)
+                new BrainfuckSequenceEnumerable(source, options, token)
                     .Select(static v => v.Sequence)
                     .ToArray()
                     .AsMemory(),

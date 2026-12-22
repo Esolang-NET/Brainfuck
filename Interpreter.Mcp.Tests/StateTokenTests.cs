@@ -452,12 +452,15 @@ public class StateTokenTests
     }
 
     [Test]
-    public async Task StepAsync_CustomSyntaxToken_IsInvalidRequest()
+    public async Task StepAsync_LegacySyntaxToken_IsInvalidRequest()
     {
-        // Tokens can carry a custom syntax (for example from a CLI
-        // step command), but brainfuck_step is default-syntax only
-        // and must not resume or re-issue them as default syntax.
-        var options = new BrainfuckOptions(IncrementCurrent: "増", Output: "出");
+        // Tokens can carry a legacy syntax (for example from a CLI
+        // step command with a disabled command), but the MCP tools
+        // speak alphabets and must not resume or re-issue them.
+        // A custom alphabet token resumes instead; see
+        // CustomSyntaxAndStateTests.
+        var options = new BrainfuckOptions(
+            IncrementCurrent: "増", Output: "出", Input: string.Empty);
         const string source = "増増出";
         var context = new Processor.BrainfuckContext(
             new BrainfuckSequenceEnumerable(source, options)
@@ -470,16 +473,16 @@ public class StateTokenTests
 
         var result = await BrainfuckMcpTools.StepAsync(state: token, advanceSteps: 10);
         await Assert.That(result.Status).IsEqualTo("invalid_request");
-        await Assert.That(result.Error ?? string.Empty).Contains("custom syntax");
+        await Assert.That(result.Error ?? string.Empty).Contains("legacy syntax");
         await Assert.That(result.StateToken).IsNull();
         await Assert.That(result.RequestedSteps).IsEqualTo(10);
 
         var runResult = await BrainfuckMcpTools.RunAsync(state: token, maxSteps: 10);
         await Assert.That(runResult.Status).IsEqualTo("invalid_request");
-        await Assert.That(runResult.Error ?? string.Empty).Contains("custom syntax");
+        await Assert.That(runResult.Error ?? string.Empty).Contains("legacy syntax");
         await Assert.That(runResult.StateToken).IsNull();
 
-        // Hash-only custom-syntax tokens are rejected the same way
+        // Hash-only legacy-syntax tokens are rejected the same way
         // once the matching source is supplied.
         await Assert.That(BrainfuckStateToken.TryIssue(
             source, options, context, steps: 1, inputConsumed: 0, lastCommandCode: 3,
@@ -488,11 +491,11 @@ public class StateTokenTests
         var hashOnlyStep = await BrainfuckMcpTools.StepAsync(
             source, state: hashOnlyToken, advanceSteps: 10);
         await Assert.That(hashOnlyStep.Status).IsEqualTo("invalid_request");
-        await Assert.That(hashOnlyStep.Error ?? string.Empty).Contains("custom syntax");
+        await Assert.That(hashOnlyStep.Error ?? string.Empty).Contains("legacy syntax");
         var hashOnlyRun = await BrainfuckMcpTools.RunAsync(
             source, state: hashOnlyToken, maxSteps: 10);
         await Assert.That(hashOnlyRun.Status).IsEqualTo("invalid_request");
-        await Assert.That(hashOnlyRun.Error ?? string.Empty).Contains("custom syntax");
+        await Assert.That(hashOnlyRun.Error ?? string.Empty).Contains("legacy syntax");
     }
 
     // ---------- brainfuck_run state token resume ----------

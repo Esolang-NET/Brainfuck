@@ -134,4 +134,22 @@
   <data name="NoneValue" xml:space="preserve">
     <value>(none)</value>
   </data>
+  <data name="SyntaxPresetDescription" xml:space="preserve">
+    <value>syntax preset to start from: standard or ook; individual --syntax-* options override it. Cannot be combined with --syntax-no-use-default-value.</value>
+  </data>
+  <data name="SyntaxPresetInvalidError" xml:space="preserve">
+    <value>--syntax-preset must be standard or ook.</value>
+  </data>
+  <data name="SyntaxPresetNoUseDefaultError" xml:space="preserve">
+    <value>--syntax-preset cannot be combined with --syntax-no-use-default-value.</value>
+  </data>
+  <data name="StateCommandDescription" xml:space="preserve">
+    <value>inspect a state token read-only and print its contents as JSON (short keys; null / false / 0 fields omitted).</value>
+  </data>
+  <data name="StateTokenArgumentDescription" xml:space="preserve">
+    <value>state token from an earlier step or run result.</value>
+  </data>
+  <data name="StateSourceOptionDescription" xml:space="preserve">
+    <value>optional source checked against the token (a hash-only token does not require it for inspection).</value>
+  </data>
 </root>

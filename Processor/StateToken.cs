@@ -59,12 +59,35 @@ public sealed record BrainfuckStateSnapshot(
     bool InputClosed);
 
 /// <summary>
+/// Which syntax stored in a state token a host accepts when
+/// decoding. The syntax is stored in the token, so resuming needs
+/// no syntax options; this policy only decides which stored
+/// syntaxes the host is willing to resume and re-issue.
+/// </summary>
+public enum BrainfuckStateTokenSyntaxPolicy
+{
+    /// <summary>Only the default syntax.</summary>
+    DefaultOnly,
+
+    /// <summary>
+    /// The default syntax, a preset, or a custom alphabet
+    /// (non-empty, pairwise distinct tokens); a legacy syntax with
+    /// a disabled (empty) or duplicate command token is rejected.
+    /// This is the MCP tools' policy.
+    /// </summary>
+    AlphabetOnly,
+
+    /// <summary>Every stored syntax, including a legacy syntax. This is the CLI's policy.</summary>
+    Any,
+}
+
+/// <summary>
 /// Issues and decodes Brainfuck state tokens: opaque, compressed,
 /// base58-encoded snapshots of a <see cref="BrainfuckContext"/> plus
 /// cumulative counters, for resuming execution incrementally across
 /// calls or processes (MCP <c>brainfuck_step</c>, CLI step).
 /// </summary>
-public static class BrainfuckStateToken
+public static partial class BrainfuckStateToken
 {
     const int SourceHashLength = 16;
 
@@ -248,7 +271,7 @@ public static class BrainfuckStateToken
     /// Decodes a state token under caller constraints, rejecting a
     /// custom syntax or an over-length source before the source is
     /// re-parsed. Hosts with tighter limits than the token format
-    /// (for example the MCP server's default-syntax-only tools and
+    /// (for example a host's syntax policy and
     /// source length cap) use this so a crafted token cannot make
     /// them re-parse a large source under a custom syntax only to
     /// reject it afterwards.
@@ -267,8 +290,114 @@ public static class BrainfuckStateToken
         int maxSourceLength,
         out BrainfuckStateSnapshot? snapshot,
         out string error)
+        => TryDecode(
+            token, suppliedSource,
+            allowCustomSyntax
+                ? BrainfuckStateTokenSyntaxPolicy.Any
+                : BrainfuckStateTokenSyntaxPolicy.DefaultOnly,
+            maxSourceLength, CancellationToken.None, out snapshot, out error);
+
+    /// <summary>
+    /// Decodes a state token under a host syntax policy, rejecting
+    /// a stored syntax the policy does not accept or an over-length
+    /// source before the source is re-parsed. This is the form the
+    /// MCP tools use (<see cref="BrainfuckStateTokenSyntaxPolicy.AlphabetOnly"/>:
+    /// a custom alphabet resumes, a legacy syntax does not), which
+    /// the <c>allowCustomSyntax</c> form cannot express.
+    /// </summary>
+    /// <param name="token">State token to decode.</param>
+    /// <param name="suppliedSource">Caller-supplied source, when available.</param>
+    /// <param name="syntaxPolicy">Which stored syntaxes may decode.</param>
+    /// <param name="maxSourceLength">Maximum accepted source length in characters.</param>
+    /// <param name="snapshot">Decoded state, or <see langword="null"/> when decoding fails.</param>
+    /// <param name="error">Human-readable failure reason (never includes token contents), or empty on success.</param>
+    /// <returns><see langword="true"/> when the token decoded to a valid state.</returns>
+    public static bool TryDecode(
+        string token,
+        string? suppliedSource,
+        BrainfuckStateTokenSyntaxPolicy syntaxPolicy,
+        int maxSourceLength,
+        out BrainfuckStateSnapshot? snapshot,
+        out string error)
+        => TryDecode(
+            token, suppliedSource, syntaxPolicy, maxSourceLength,
+            CancellationToken.None, out snapshot, out error);
+
+    // Resume decode under a host syntax policy and cancellation
+    // token; the shared step engine uses this so a host parse of
+    // the embedded source observes host cancellation.
+    internal static bool TryDecode(
+        string token,
+        string? suppliedSource,
+        BrainfuckStateTokenSyntaxPolicy syntaxPolicy,
+        int maxSourceLength,
+        CancellationToken cancellationToken,
+        out BrainfuckStateSnapshot? snapshot,
+        out string error)
     {
         snapshot = null;
+        if (!TryDecodeCore(
+                token, suppliedSource, syntaxPolicy,
+                maxSourceLength, forInspection: false, cancellationToken,
+                out var decoded, out error))
+            return false;
+        var state = decoded!;
+        // A resume decode always resolves the source: an embedded
+        // source, or a supplied source hash-checked against a
+        // hash-only token.
+        var context = new BrainfuckContext(
+            state.Sequences,
+            ImmutableCollectionsMarshal.AsImmutableArray(state.Tape),
+            (int)state.SequencesIndex,
+            state.StackIndex);
+        snapshot = new BrainfuckStateSnapshot(
+            state.Source!, state.Options, context, state.Steps,
+            state.InputConsumed, state.LastCommandCode, state.InputClosed);
+        return true;
+    }
+
+    // A decoded token payload before it is shaped into a snapshot
+    // (resume) or the state JSON envelope (inspection). Source is
+    // null only for a hash-only token inspected without a supplied
+    // source; Sequences is then empty and the instruction index
+    // cannot be bounds-checked against the program. Tape is the
+    // full tape for a resume decode and the stored trimmed tape
+    // for an inspection decode (which never expands it to
+    // TapeLength, so a mostly-zero tape cannot amplify a small
+    // token into a large allocation or response).
+    internal sealed record DecodedStateToken(
+        string? Source,
+        bool SourceEmbedded,
+        string? SourceHashHex,
+        BrainfuckOptions Options,
+        ReadOnlyMemory<BrainfuckSequence> Sequences,
+        long SequencesIndex,
+        int StackIndex,
+        long Steps,
+        long InputConsumed,
+        int LastCommandCode,
+        bool InputClosed,
+        byte[] Tape,
+        int TapeLength);
+
+    // Shared decode core. A resume decode (forInspection: false)
+    // requires a continuable state: the source resolved (embedded,
+    // or supplied and hash-checked) and a next instruction. An
+    // inspection decode is read-only and accepts more of what a
+    // token can carry: a hash-only token without the source (the
+    // envelope then reports the hash instead) and a completed state
+    // whose instruction index is at the end of the program.
+    internal static bool TryDecodeCore(
+        string token,
+        string? suppliedSource,
+        BrainfuckStateTokenSyntaxPolicy syntaxPolicy,
+        int maxSourceLength,
+        bool forInspection,
+        CancellationToken cancellationToken,
+        out DecodedStateToken? decoded,
+        out string error)
+    {
+        decoded = null;
         error = string.Empty;
         if (!StateTokenFormat.TryDecode(
                 token,
@@ -288,20 +417,31 @@ public static class BrainfuckStateToken
             return false;
         }
 
+        // The cap applies to a supplied source before it is hashed
+        // or compared, so an over-length source is rejected without
+        // encoding it in full.
+        if (suppliedSource is not null && suppliedSource.Length > maxSourceLength)
+        {
+            error = "The state token exceeds the size limit.";
+            return false;
+        }
+
         var reader = new StateTokenPayloadReader(payload);
-        string source;
+        string? source;
+        string? sourceHashHex = null;
         if (sourceEmbedded)
         {
-            if (!reader.TryReadString(out source))
+            if (!reader.TryReadString(out var embeddedSource))
             {
                 error = "The state token is malformed.";
                 return false;
             }
-            if (suppliedSource is not null && suppliedSource != source)
+            if (suppliedSource is not null && suppliedSource != embeddedSource)
             {
                 error = "source does not match the source embedded in the state token.";
                 return false;
             }
+            source = embeddedSource;
         }
         else
         {
@@ -310,19 +450,27 @@ public static class BrainfuckStateToken
                 error = "The state token is malformed.";
                 return false;
             }
+            sourceHashHex = Convert.ToHexStringLower(hash);
             if (suppliedSource is null)
             {
-                error = "source is required because the state token does not embed it.";
-                return false;
+                if (!forInspection)
+                {
+                    error = "source is required because the state token does not embed it.";
+                    return false;
+                }
+                source = null;
             }
-            if (!CryptographicOperations.FixedTimeEquals(hash, SourceHash(suppliedSource)))
+            else
             {
-                error = "source does not match the state token.";
-                return false;
+                if (!CryptographicOperations.FixedTimeEquals(hash, SourceHash(suppliedSource)))
+                {
+                    error = "source does not match the state token.";
+                    return false;
+                }
+                source = suppliedSource;
             }
-            source = suppliedSource;
         }
-        if (source.Length > maxSourceLength)
+        if (source is not null && source.Length > maxSourceLength)
         {
             error = "The state token exceeds the size limit.";
             return false;
@@ -332,9 +480,16 @@ public static class BrainfuckStateToken
             error = "The state token is malformed.";
             return false;
         }
-        if (!allowCustomSyntax && options != new BrainfuckOptions())
+        if (syntaxPolicy == BrainfuckStateTokenSyntaxPolicy.DefaultOnly
+            && options != new BrainfuckOptions())
         {
             error = "The state token uses a custom syntax, which is not supported.";
+            return false;
+        }
+        if (syntaxPolicy == BrainfuckStateTokenSyntaxPolicy.AlphabetOnly
+            && IsLegacySyntax(options))
+        {
+            error = "The state token uses a legacy syntax with a disabled or duplicate command token, which is not supported.";
             return false;
         }
         if (!reader.TryReadSigned(out var sequencesIndex)
@@ -351,14 +506,43 @@ public static class BrainfuckStateToken
             return false;
         }
 
-        var sequences = new BrainfuckSequenceEnumerable(source, options)
-            .Select(static v => v.Sequence)
-            .ToArray()
-            .AsMemory();
+        // Inspection only bounds the instruction index against the
+        // program length, so it counts instructions without
+        // materializing them; resume keeps the parsed program. The
+        // parse observes cancellation either way, so a crafted
+        // long-token syntax cannot make a host tokenize unboundedly
+        // past its own cancellation.
+        var sequences = ReadOnlyMemory<BrainfuckSequence>.Empty;
+        var sequencesLength = 0;
+        if (source is not null)
+        {
+            var parsed = new BrainfuckSequenceEnumerable(
+                source, options, cancellationToken);
+            if (forInspection)
+            {
+                foreach (var _ in parsed)
+                    sequencesLength++;
+            }
+            else
+            {
+                sequences = parsed
+                    .Select(static v => v.Sequence)
+                    .ToArray()
+                    .AsMemory();
+                sequencesLength = sequences.Length;
+            }
+        }
         // A continuable state always has a next instruction, a pointer
         // inside the tape, and a trimmed tape no longer than the full
-        // tape; anything else was not issued by TryIssue.
-        if (sequencesIndex < 0 || sequencesIndex >= sequences.Length
+        // tape; anything else was not issued by TryIssue. Inspection
+        // additionally accepts the completed index at the end of the
+        // program, and a hash-only token inspected without its source
+        // has no program to bound the index against.
+        var indexOutOfRange = source is not null && (forInspection
+            ? sequencesIndex > sequencesLength
+            : sequencesIndex >= sequencesLength);
+        if (sequencesIndex < 0
+            || indexOutOfRange
             || tapeLength < 1 || tapeLength > MaxTapeLength
             || stackIndex < 0 || stackIndex >= tapeLength
             || tape.Length > tapeLength
@@ -371,17 +555,40 @@ public static class BrainfuckStateToken
             return false;
         }
 
-        var restoredTape = new byte[(int)tapeLength];
-        tape.CopyTo(restoredTape, 0);
-        var context = new BrainfuckContext(
-            sequences,
-            ImmutableCollectionsMarshal.AsImmutableArray(restoredTape),
-            (int)sequencesIndex,
-            (int)stackIndex);
-        snapshot = new BrainfuckStateSnapshot(
-            source, options, context, steps, inputConsumed,
-            (int)lastCommandCode, inputClosed == 1);
+        byte[] decodedTape;
+        if (forInspection)
+        {
+            decodedTape = tape;
+        }
+        else
+        {
+            decodedTape = new byte[(int)tapeLength];
+            tape.CopyTo(decodedTape, 0);
+        }
+        decoded = new DecodedStateToken(
+            source, sourceEmbedded, sourceHashHex, options, sequences,
+            sequencesIndex, (int)stackIndex, steps, inputConsumed,
+            (int)lastCommandCode, inputClosed == 1, decodedTape,
+            (int)tapeLength);
         return true;
+    }
+
+    // A legacy syntax disables a command (empty token) or gives two
+    // commands the same token; neither form is an alphabet
+    // (BrainfuckAlphabet.Create rejects both), so hosts that only
+    // speak alphabets reject such tokens instead of resuming them.
+    static bool IsLegacySyntax(BrainfuckOptions options)
+    {
+        var syntax = SyntaxStrings(options);
+        for (var i = 0; i < syntax.Length; i++)
+        {
+            if (syntax[i].Length == 0)
+                return true;
+            for (var j = i + 1; j < syntax.Length; j++)
+                if (syntax[i] == syntax[j])
+                    return true;
+        }
+        return false;
     }
 
     // Reads the custom-syntax flag and, when set, the eight syntax
