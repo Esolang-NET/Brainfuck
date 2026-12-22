@@ -34,10 +34,18 @@ public partial class MethodGenerator
         var methodSymbol = status.MethodSymbol;
         var (openingDefinitionCode, codeForClosingDefinition) = Utils.GenerateOpeningClosingTypeDefinitionCode(methodSymbol);
         var methodModifier = DeclarationModifiers(status);
+        // Generated locals must not collide with user names in
+        // scope (parameters, type parameters, containing members):
+        // a shared name is CS0136/CS0412, or shadows the member a
+        // binder expression refers to (a logger field named like a
+        // generated local). The prefix is empty unless a generated
+        // name is taken.
+        var localPrefix = Utils.LocalNamePrefix(methodSymbol, "__bf_", GeneratedLocalNames);
         InternalOptions writeOption = new(
             Space: SPACE,
-            VariableStack: STACK_NAME,
-            VariableStackIndex: STACK_INDEX,
+            VariableStack: localPrefix + STACK_NAME,
+            VariableStackIndex: localPrefix + STACK_INDEX,
+            LocalPrefix: localPrefix,
             VariableCancellationToken: status.ParameterOptions.Value.VariableCancellation,
             VariablePipeWriter: status.ParameterOptions.Value.VariablePipeWriter,
             VariableTextWriter: status.ParameterOptions.Value.VariableTextWriter,
@@ -46,14 +54,14 @@ public partial class MethodGenerator
             VariableInputString: status.ParameterOptions.Value.VariableInputString,
             VariableLogger: status.ParameterOptions.Value.VariableLogger
         );
-        var returnTypeSyntax = methodSymbol.ReturnType.ToDisplayString(FullyQualifiedNullableFormat);
+        var returnTypeSyntax = TypeDisplay(methodSymbol.ReturnType);
         var methodBodyCode = GenerateMethodBodyCode(2, status.Sequences, ref writeOption, methodSymbol, status);
         var withAsync = status.IsAsyncMethod && writeOption.UseAwait ? "async" : string.Empty;
 
         var generatedSourceCode = $$"""
             {{openingDefinitionCode}}
             {{SPACE}}{{GeneratedCodeAttributeSource}}
-            {{SPACE}}{{methodModifier}} {{withAsync}} {{returnTypeSyntax}} {{methodSymbol.Name}}{{TypeParameterList(methodSymbol)}}({{status.ParameterOptions.Value.ParameterSymbols}}){{ConstraintClauses(methodSymbol)}}
+            {{SPACE}}{{methodModifier}} {{withAsync}} {{returnTypeSyntax}} {{Utils.EscapeIdentifier(methodSymbol.Name)}}{{TypeParameterList(methodSymbol)}}({{status.ParameterOptions.Value.ParameterSymbols}}){{ConstraintClauses(methodSymbol)}}
             {{SPACE}}{
             {{methodBodyCode}}
             {{SPACE}}}
@@ -85,11 +93,11 @@ public partial class MethodGenerator
         """);
 
         sb.Append(SPACE).Append(GeneratedCodeAttributeSource).AppendLine();
-        var returnType = methodSymbol.ReturnType.ToDisplayString(FullyQualifiedNullableFormat);
+        var returnType = TypeDisplay(methodSymbol.ReturnType);
         var parameters = string.Join(", ", methodSymbol.Parameters.Select(FormatParameter));
 
         sb.Append(SPACE).Append(DeclarationModifiers(status)).Append(' ').Append(returnType)
-          .Append(' ').Append(methodSymbol.Name).Append(TypeParameterList(methodSymbol))
+          .Append(' ').Append(Utils.EscapeIdentifier(methodSymbol.Name)).Append(TypeParameterList(methodSymbol))
           .Append('(').Append(parameters).Append(')').Append(ConstraintClauses(methodSymbol)).AppendLine();
         // The message can contain arbitrary user text (for example
         // alphabet tokens in BF0013 details), so it is emitted as an
@@ -117,8 +125,8 @@ public partial class MethodGenerator
             };
 
             var paramsPrefix = parameter.IsParams ? "params " : string.Empty;
-            var typeName = parameter.Type.ToDisplayString(FullyQualifiedNullableFormat);
-            return $"{paramsPrefix}{modifier}{typeName} {parameter.Name}";
+            var typeName = TypeDisplay(parameter.Type);
+            return $"{paramsPrefix}{modifier}{typeName} {Utils.EscapeIdentifier(parameter.Name)}";
         }
     }
     // Modifiers of the generated implementing declaration. They must
@@ -149,11 +157,23 @@ public partial class MethodGenerator
     // (class? versus class, notnull omitted) is CS8667. Names go
     // through ToDisplayString so a keyword type parameter (@event)
     // keeps its @ in the generated code.
+
+    // A type parameter named like a contextual keyword (@scoped,
+    // @async, @partial) is not escaped by EscapeKeywordIdentifiers,
+    // and unqualified in a declaration it is misparsed as a
+    // modifier, so top-level type parameters go through
+    // EscapeIdentifier. Other types are fully qualified.
+    static string TypeDisplay(ITypeSymbol type)
+        => type is ITypeParameterSymbol typeParameter
+            ? Utils.EscapeIdentifier(typeParameter.Name)
+                + (type.NullableAnnotation == NullableAnnotation.Annotated ? "?" : string.Empty)
+            : type.ToDisplayString(FullyQualifiedNullableFormat);
+
     static string TypeParameterList(IMethodSymbol methodSymbol)
         => methodSymbol.TypeParameters.Length == 0
             ? string.Empty
             : "<" + string.Join(", ", methodSymbol.TypeParameters.Select(static parameter =>
-                parameter.ToDisplayString(FullyQualifiedNullableFormat))) + ">";
+                Utils.EscapeIdentifier(parameter.Name))) + ">";
 
     static string ConstraintClauses(IMethodSymbol methodSymbol)
     {
@@ -163,7 +183,7 @@ public partial class MethodGenerator
             if (ConstraintText(parameter) is { } constraints)
             {
                 builder.Append(" where ")
-                    .Append(parameter.ToDisplayString(FullyQualifiedNullableFormat))
+                    .Append(Utils.EscapeIdentifier(parameter.Name))
                     .Append(" : ")
                     .Append(constraints);
             }
@@ -193,7 +213,7 @@ public partial class MethodGenerator
         else if (parameter.HasNotNullConstraint)
             constraints.Add("notnull");
         constraints.AddRange(parameter.ConstraintTypes.Select(static type =>
-            type.ToDisplayString(FullyQualifiedNullableFormat)));
+            TypeDisplay(type)));
         if (parameter.HasConstructorConstraint)
             constraints.Add("new()");
         if (parameter.AllowsRefLikeType)
@@ -212,6 +232,23 @@ public partial class MethodGenerator
     const string SPACE = "    ";
     const string STACK_NAME = "stack";
     const string STACK_INDEX = "stackIndex";
+
+    // Every local (and the AsMemory local function) the success
+    // path can declare in the generated method body. Keep in sync
+    // with the templates in GenerateMethodBodyCode/WriteSequence:
+    // each is emitted with InternalOptions.LocalPrefix in front.
+    static readonly string[] GeneratedLocalNames =
+    [
+        STACK_NAME, STACK_INDEX,
+        "__bfInputBuffer", "__bfInputExhausted",
+        "__bfPipeReader", "__bfPipeWriter",
+        "outputPipe", "pipeWriter", "pipeReader", "inputPipe",
+        "bytes", "text", "stream", "reader", "returnString",
+        "resultArray", "outputResult", "outputText",
+        "value", "result",
+        "__bfPipeReaderValue", "__bfPipeReaderAdvance", "__bfPipeWriterValue",
+        "AsMemory", "self",
+    ];
 
     static string GenerateAsyncReturnCode(string space, in Status status, IMethodSymbol methodSymbol)
     {
@@ -277,18 +314,18 @@ public partial class MethodGenerator
             """);
         if (status.IsInputRequired)
             builder.AppendLine($$"""
-                {{space}}var __bfInputBuffer = default(global::System.Buffers.ReadOnlySequence<byte>);
-                {{space}}var __bfInputExhausted = false;
+                {{space}}var {{options.LocalPrefix}}__bfInputBuffer = default(global::System.Buffers.ReadOnlySequence<byte>);
+                {{space}}var {{options.LocalPrefix}}__bfInputExhausted = false;
                 """);
         if (status.IsInputRequired && options.HasPipeReaderParameter)
         {
-            builder.AppendLine($"{space}var __bfPipeReader = {options.VariablePipeReader};");
-            options = options with { VariablePipeReader = "__bfPipeReader" };
+            builder.AppendLine($"{space}var {options.LocalPrefix}__bfPipeReader = {options.VariablePipeReader};");
+            options = options with { VariablePipeReader = options.LocalPrefix + "__bfPipeReader" };
         }
         if (status.IsOutputRequired && options.HasPipeWriterParameter)
         {
-            builder.AppendLine($"{space}var __bfPipeWriter = {options.VariablePipeWriter};");
-            options = options with { VariablePipeWriter = "__bfPipeWriter" };
+            builder.AppendLine($"{space}var {options.LocalPrefix}__bfPipeWriter = {options.VariablePipeWriter};");
+            options = options with { VariablePipeWriter = options.LocalPrefix + "__bfPipeWriter" };
         }
 
         switch (status, options)
@@ -296,23 +333,23 @@ public partial class MethodGenerator
             case ({ IsOutputRequired: true }, { HasTextWriterParameter: true, HasPipeWriterParameter: false }):
                 options = options with
                 {
-                    VariablePipeWriter = "pipeWriter",
+                    VariablePipeWriter = options.LocalPrefix + "pipeWriter",
                 };
 
                 builder.AppendLine($"""
-                    {space}var outputPipe = new global::System.IO.Pipelines.Pipe();
-                    {space}var {options.VariablePipeWriter} = outputPipe.Writer;
+                    {space}var {options.LocalPrefix}outputPipe = new global::System.IO.Pipelines.Pipe();
+                    {space}var {options.VariablePipeWriter} = {options.LocalPrefix}outputPipe.Writer;
                     """);
                 break;
             case ({ IsOutputRequired: true, ReturnKind: MethodReturnKind.String or MethodReturnKind.NullableString or MethodReturnKind.TaskString or MethodReturnKind.TaskNullableString or MethodReturnKind.ValueTaskString or MethodReturnKind.ValueTaskNullableString }, { HasPipeWriterParameter: false }):
                 options = options with
                 {
-                    VariablePipeWriter = "pipeWriter",
+                    VariablePipeWriter = options.LocalPrefix + "pipeWriter",
                 };
 
                 builder.AppendLine($"""
-                    {space}var outputPipe = new global::System.IO.Pipelines.Pipe();
-                    {space}var {options.VariablePipeWriter} = outputPipe.Writer;
+                    {space}var {options.LocalPrefix}outputPipe = new global::System.IO.Pipelines.Pipe();
+                    {space}var {options.VariablePipeWriter} = {options.LocalPrefix}outputPipe.Writer;
                     """);
                 break;
         }
@@ -322,21 +359,21 @@ public partial class MethodGenerator
             case ({ IsInputRequired: true }, { HasInputStringParameter: true, HasPipeReaderParameter: false }):
                 options = options with
                 {
-                    VariablePipeReader = "pipeReader",
+                    VariablePipeReader = options.LocalPrefix + "pipeReader",
                 };
                 builder.AppendLine($$"""
                     {{space}}global::System.IO.Pipelines.PipeReader {{options.VariablePipeReader}};
                     {{space}}{
-                    {{space}}{{SPACE}}var inputPipe = new global::System.IO.Pipelines.Pipe();
-                    {{space}}{{SPACE}}var bytes = string.IsNullOrEmpty({{options.VariableInputString}}) ? global::System.Array.Empty<byte>() : global::System.Text.Encoding.UTF8.GetBytes({{options.VariableInputString}});
-                    {{space}}{{SPACE}}if (bytes.Length > 0)
+                    {{space}}{{SPACE}}var {{options.LocalPrefix}}inputPipe = new global::System.IO.Pipelines.Pipe();
+                    {{space}}{{SPACE}}var {{options.LocalPrefix}}bytes = string.IsNullOrEmpty({{options.VariableInputString}}) ? global::System.Array.Empty<byte>() : global::System.Text.Encoding.UTF8.GetBytes({{options.VariableInputString}});
+                    {{space}}{{SPACE}}if ({{options.LocalPrefix}}bytes.Length > 0)
                     """);
                 if (status is { IsAsyncMethod: true })
                 {
                     var withCancel = string.IsNullOrEmpty(options.VariableCancellationToken) ? string.Empty : ", " + options.VariableCancellationToken;
                     builder.AppendLine($$"""
-                        {{space}}{{SPACE}}{{SPACE}}await inputPipe.Writer.WriteAsync(bytes{{withCancel}});
-                        {{space}}{{SPACE}}await inputPipe.Writer.CompleteAsync();
+                        {{space}}{{SPACE}}{{SPACE}}await {{options.LocalPrefix}}inputPipe.Writer.WriteAsync({{options.LocalPrefix}}bytes{{withCancel}});
+                        {{space}}{{SPACE}}await {{options.LocalPrefix}}inputPipe.Writer.CompleteAsync();
                         """);
                     options = options with
                     {
@@ -346,34 +383,34 @@ public partial class MethodGenerator
                 else
                 {
                     builder.AppendLine($$"""
-                        {{space}}{{SPACE}}{{SPACE}}global::System.MemoryExtensions.AsSpan(bytes).CopyTo(inputPipe.Writer.GetSpan(bytes.Length));
-                        {{space}}{{SPACE}}inputPipe.Writer.Advance(bytes.Length);
-                        {{space}}{{SPACE}}inputPipe.Writer.Complete();
+                        {{space}}{{SPACE}}{{SPACE}}global::System.MemoryExtensions.AsSpan({{options.LocalPrefix}}bytes).CopyTo({{options.LocalPrefix}}inputPipe.Writer.GetSpan({{options.LocalPrefix}}bytes.Length));
+                        {{space}}{{SPACE}}{{options.LocalPrefix}}inputPipe.Writer.Advance({{options.LocalPrefix}}bytes.Length);
+                        {{space}}{{SPACE}}{{options.LocalPrefix}}inputPipe.Writer.Complete();
                         """);
                 }
                 builder.AppendLine($$"""
-                    {{space}}{{SPACE}}{{options.VariablePipeReader}} = inputPipe.Reader;
+                    {{space}}{{SPACE}}{{options.VariablePipeReader}} = {{options.LocalPrefix}}inputPipe.Reader;
                     {{space}}}
                     """);
                 break;
             case ({ IsInputRequired: true }, { HasTextReaderParameter: true, HasPipeReaderParameter: false }):
                 options = options with
                 {
-                    VariablePipeReader = "pipeReader",
+                    VariablePipeReader = options.LocalPrefix + "pipeReader",
                 };
                 builder.AppendLine($$"""
                     {{space}}global::System.IO.Pipelines.PipeReader {{options.VariablePipeReader}};
                     {{space}}{
-                    {{space}}{{SPACE}}var inputPipe = new global::System.IO.Pipelines.Pipe();
+                    {{space}}{{SPACE}}var {{options.LocalPrefix}}inputPipe = new global::System.IO.Pipelines.Pipe();
                     """);
                 if (status is { IsAsyncMethod: true })
                 {
                     builder.AppendLine($$"""
-                        {{space}}{{SPACE}}var text = await ({{options.VariableTextReader}} ?? global::System.IO.TextReader.Null).ReadToEndAsync();
-                        {{space}}{{SPACE}}var bytes = string.IsNullOrEmpty(text) ? global::System.Array.Empty<byte>() : global::System.Text.Encoding.UTF8.GetBytes(text);
-                        {{space}}{{SPACE}}if (bytes.Length > 0)
-                        {{space}}{{SPACE}}{{SPACE}}await inputPipe.Writer.WriteAsync(bytes);
-                        {{space}}{{SPACE}}await inputPipe.Writer.CompleteAsync();
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}text = await ({{options.VariableTextReader}} ?? global::System.IO.TextReader.Null).ReadToEndAsync();
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}bytes = string.IsNullOrEmpty({{options.LocalPrefix}}text) ? global::System.Array.Empty<byte>() : global::System.Text.Encoding.UTF8.GetBytes({{options.LocalPrefix}}text);
+                        {{space}}{{SPACE}}if ({{options.LocalPrefix}}bytes.Length > 0)
+                        {{space}}{{SPACE}}{{SPACE}}await {{options.LocalPrefix}}inputPipe.Writer.WriteAsync({{options.LocalPrefix}}bytes);
+                        {{space}}{{SPACE}}await {{options.LocalPrefix}}inputPipe.Writer.CompleteAsync();
                         """);
                     options = options with
                     {
@@ -383,18 +420,18 @@ public partial class MethodGenerator
                 else
                 {
                     builder.AppendLine($$"""
-                        {{space}}{{SPACE}}var text = ({{options.VariableTextReader}} ?? global::System.IO.TextReader.Null).ReadToEnd();
-                        {{space}}{{SPACE}}var bytes = string.IsNullOrEmpty(text) ? global::System.Array.Empty<byte>() : global::System.Text.Encoding.UTF8.GetBytes(text);
-                        {{space}}{{SPACE}}if (bytes.Length > 0)
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}text = ({{options.VariableTextReader}} ?? global::System.IO.TextReader.Null).ReadToEnd();
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}bytes = string.IsNullOrEmpty({{options.LocalPrefix}}text) ? global::System.Array.Empty<byte>() : global::System.Text.Encoding.UTF8.GetBytes({{options.LocalPrefix}}text);
+                        {{space}}{{SPACE}}if ({{options.LocalPrefix}}bytes.Length > 0)
                         {{space}}{{SPACE}}{
-                        {{space}}{{SPACE}}{{SPACE}}global::System.MemoryExtensions.AsSpan(bytes).CopyTo(inputPipe.Writer.GetSpan(bytes.Length));
-                        {{space}}{{SPACE}}{{SPACE}}inputPipe.Writer.Advance(bytes.Length);
+                        {{space}}{{SPACE}}{{SPACE}}global::System.MemoryExtensions.AsSpan({{options.LocalPrefix}}bytes).CopyTo({{options.LocalPrefix}}inputPipe.Writer.GetSpan({{options.LocalPrefix}}bytes.Length));
+                        {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}inputPipe.Writer.Advance({{options.LocalPrefix}}bytes.Length);
                         {{space}}{{SPACE}}}
-                        {{space}}{{SPACE}}inputPipe.Writer.Complete();
+                        {{space}}{{SPACE}}{{options.LocalPrefix}}inputPipe.Writer.Complete();
                         """);
                 }
                 builder.AppendLine($$"""
-                    {{space}}{{SPACE}}{{options.VariablePipeReader}} = inputPipe.Reader;
+                    {{space}}{{SPACE}}{{options.VariablePipeReader}} = {{options.LocalPrefix}}inputPipe.Reader;
                     {{space}}}
                     """);
                 break;
@@ -452,15 +489,15 @@ public partial class MethodGenerator
                         {{space}}{
                         {{space}}{{SPACE}}await {{options.VariablePipeWriter}}.CompleteAsync();
                         #if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-                        {{space}}{{SPACE}}await using var stream = new global::System.IO.MemoryStream();
+                        {{space}}{{SPACE}}await using var {{options.LocalPrefix}}stream = new global::System.IO.MemoryStream();
                         #else
-                        {{space}}{{SPACE}}using var stream = new global::System.IO.MemoryStream();
+                        {{space}}{{SPACE}}using var {{options.LocalPrefix}}stream = new global::System.IO.MemoryStream();
                         #endif
-                        {{space}}{{SPACE}}using var reader = new global::System.IO.StreamReader(stream, System.Text.Encoding.UTF8, false, 1024, true);
-                        {{space}}{{SPACE}}await outputPipe.Reader.CopyToAsync(stream{{withCancellation}});
-                        {{space}}{{SPACE}}stream.Seek(0, global::System.IO.SeekOrigin.Begin);
-                        {{space}}{{SPACE}}var returnString = (await reader.ReadToEndAsync()).TrimEnd('\0');
-                        {{space}}{{SPACE}}return returnString.Length == 0 ? string.Empty : returnString;
+                        {{space}}{{SPACE}}using var {{options.LocalPrefix}}reader = new global::System.IO.StreamReader({{options.LocalPrefix}}stream, global::System.Text.Encoding.UTF8, false, 1024, true);
+                        {{space}}{{SPACE}}await {{options.LocalPrefix}}outputPipe.Reader.CopyToAsync({{options.LocalPrefix}}stream{{withCancellation}});
+                        {{space}}{{SPACE}}{{options.LocalPrefix}}stream.Seek(0, global::System.IO.SeekOrigin.Begin);
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}returnString = (await {{options.LocalPrefix}}reader.ReadToEndAsync()).TrimEnd('\0');
+                        {{space}}{{SPACE}}return {{options.LocalPrefix}}returnString.Length == 0 ? string.Empty : {{options.LocalPrefix}}returnString;
                         {{space}}}
 
                         """);
@@ -478,15 +515,15 @@ public partial class MethodGenerator
                         {{space}}{
                         {{space}}{{SPACE}}await {{options.VariablePipeWriter}}.CompleteAsync();
                         #if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-                        {{space}}{{SPACE}}await using var stream = new global::System.IO.MemoryStream();
+                        {{space}}{{SPACE}}await using var {{options.LocalPrefix}}stream = new global::System.IO.MemoryStream();
                         #else
-                        {{space}}{{SPACE}}using var stream = new global::System.IO.MemoryStream();
+                        {{space}}{{SPACE}}using var {{options.LocalPrefix}}stream = new global::System.IO.MemoryStream();
                         #endif
-                        {{space}}{{SPACE}}using var reader = new global::System.IO.StreamReader(stream, System.Text.Encoding.UTF8, false, 1024, true);
-                        {{space}}{{SPACE}}await outputPipe.Reader.CopyToAsync(stream{{withCancellation}});
-                        {{space}}{{SPACE}}stream.Seek(0, global::System.IO.SeekOrigin.Begin);
-                        {{space}}{{SPACE}}var returnString = (await reader.ReadToEndAsync()).TrimEnd('\0');
-                        {{space}}{{SPACE}}return returnString.Length == 0 ? null! : returnString;
+                        {{space}}{{SPACE}}using var {{options.LocalPrefix}}reader = new global::System.IO.StreamReader({{options.LocalPrefix}}stream, global::System.Text.Encoding.UTF8, false, 1024, true);
+                        {{space}}{{SPACE}}await {{options.LocalPrefix}}outputPipe.Reader.CopyToAsync({{options.LocalPrefix}}stream{{withCancellation}});
+                        {{space}}{{SPACE}}{{options.LocalPrefix}}stream.Seek(0, global::System.IO.SeekOrigin.Begin);
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}returnString = (await {{options.LocalPrefix}}reader.ReadToEndAsync()).TrimEnd('\0');
+                        {{space}}{{SPACE}}return {{options.LocalPrefix}}returnString.Length == 0 ? null! : {{options.LocalPrefix}}returnString;
                         {{space}}}
 
                         """);
@@ -502,10 +539,10 @@ public partial class MethodGenerator
                     builder.AppendLine($$"""
                         {{space}}{
                         {{space}}{{SPACE}}{{options.VariablePipeWriter}}.Complete();
-                        {{space}}{{SPACE}}var resultArray = outputPipe.Reader.TryRead(out var outputResult) ? global::System.Buffers.BuffersExtensions.ToArray(outputResult.Buffer) : global::System.Array.Empty<byte>();
-                        {{space}}{{SPACE}}outputPipe.Reader.Complete();
-                        {{space}}{{SPACE}}var returnString = global::System.Text.Encoding.UTF8.GetString(resultArray).TrimEnd('\0');
-                        {{space}}{{SPACE}}return returnString.Length == 0 ? string.Empty : returnString;
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}resultArray = {{options.LocalPrefix}}outputPipe.Reader.TryRead(out var {{options.LocalPrefix}}outputResult) ? global::System.Buffers.BuffersExtensions.ToArray({{options.LocalPrefix}}outputResult.Buffer) : global::System.Array.Empty<byte>();
+                        {{space}}{{SPACE}}{{options.LocalPrefix}}outputPipe.Reader.Complete();
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}returnString = global::System.Text.Encoding.UTF8.GetString({{options.LocalPrefix}}resultArray).TrimEnd('\0');
+                        {{space}}{{SPACE}}return {{options.LocalPrefix}}returnString.Length == 0 ? string.Empty : {{options.LocalPrefix}}returnString;
                         {{space}}}
 
                         """);
@@ -517,10 +554,10 @@ public partial class MethodGenerator
                     builder.AppendLine($$"""
                         {{space}}{
                         {{space}}{{SPACE}}{{options.VariablePipeWriter}}.Complete();
-                        {{space}}{{SPACE}}var resultArray = outputPipe.Reader.TryRead(out var outputResult) ? global::System.Buffers.BuffersExtensions.ToArray(outputResult.Buffer) : global::System.Array.Empty<byte>();
-                        {{space}}{{SPACE}}outputPipe.Reader.Complete();
-                        {{space}}{{SPACE}}var returnString = global::System.Text.Encoding.UTF8.GetString(resultArray).TrimEnd('\0');
-                        {{space}}{{SPACE}}return returnString.Length == 0 ? null! : returnString;
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}resultArray = {{options.LocalPrefix}}outputPipe.Reader.TryRead(out var {{options.LocalPrefix}}outputResult) ? global::System.Buffers.BuffersExtensions.ToArray({{options.LocalPrefix}}outputResult.Buffer) : global::System.Array.Empty<byte>();
+                        {{space}}{{SPACE}}{{options.LocalPrefix}}outputPipe.Reader.Complete();
+                        {{space}}{{SPACE}}var {{options.LocalPrefix}}returnString = global::System.Text.Encoding.UTF8.GetString({{options.LocalPrefix}}resultArray).TrimEnd('\0');
+                        {{space}}{{SPACE}}return {{options.LocalPrefix}}returnString.Length == 0 ? null! : {{options.LocalPrefix}}returnString;
                         {{space}}}
 
                         """);
@@ -553,11 +590,11 @@ public partial class MethodGenerator
                 builder.AppendLine($$"""
                     {{space}}{
                     {{space}}{{SPACE}}await {{options.VariablePipeWriter}}.CompleteAsync();
-                    {{space}}{{SPACE}}var outputResult = await outputPipe.Reader.ReadAsync();
-                    {{space}}{{SPACE}}var outputText = global::System.Text.Encoding.UTF8.GetString(global::System.Buffers.BuffersExtensions.ToArray(outputResult.Buffer)).TrimEnd('\0');
-                    {{space}}{{SPACE}}outputPipe.Reader.Complete();
-                    {{space}}{{SPACE}}if (outputText.Length > 0)
-                    {{space}}{{SPACE}}{{SPACE}}await ({{options.VariableTextWriter}} ?? global::System.IO.TextWriter.Null).WriteAsync(outputText);
+                    {{space}}{{SPACE}}var {{options.LocalPrefix}}outputResult = await {{options.LocalPrefix}}outputPipe.Reader.ReadAsync();
+                    {{space}}{{SPACE}}var {{options.LocalPrefix}}outputText = global::System.Text.Encoding.UTF8.GetString(global::System.Buffers.BuffersExtensions.ToArray({{options.LocalPrefix}}outputResult.Buffer)).TrimEnd('\0');
+                    {{space}}{{SPACE}}{{options.LocalPrefix}}outputPipe.Reader.Complete();
+                    {{space}}{{SPACE}}if ({{options.LocalPrefix}}outputText.Length > 0)
+                    {{space}}{{SPACE}}{{SPACE}}await ({{options.VariableTextWriter}} ?? global::System.IO.TextWriter.Null).WriteAsync({{options.LocalPrefix}}outputText);
                     {{space}}}
 
                     """);
@@ -573,10 +610,10 @@ public partial class MethodGenerator
                 builder.AppendLine($$"""
                     {{space}}{
                     {{space}}{{SPACE}}{{options.VariablePipeWriter}}.Complete();
-                    {{space}}{{SPACE}}var outputText = outputPipe.Reader.TryRead(out var outputResult) ? global::System.Text.Encoding.UTF8.GetString(global::System.Buffers.BuffersExtensions.ToArray(outputResult.Buffer)).TrimEnd('\0') : string.Empty;
-                    {{space}}{{SPACE}}outputPipe.Reader.Complete();
-                    {{space}}{{SPACE}}if (outputText.Length > 0)
-                    {{space}}{{SPACE}}{{SPACE}}({{options.VariableTextWriter}} ?? global::System.IO.TextWriter.Null).Write(outputText);
+                    {{space}}{{SPACE}}var {{options.LocalPrefix}}outputText = {{options.LocalPrefix}}outputPipe.Reader.TryRead(out var {{options.LocalPrefix}}outputResult) ? global::System.Text.Encoding.UTF8.GetString(global::System.Buffers.BuffersExtensions.ToArray({{options.LocalPrefix}}outputResult.Buffer)).TrimEnd('\0') : string.Empty;
+                    {{space}}{{SPACE}}{{options.LocalPrefix}}outputPipe.Reader.Complete();
+                    {{space}}{{SPACE}}if ({{options.LocalPrefix}}outputText.Length > 0)
+                    {{space}}{{SPACE}}{{SPACE}}({{options.VariableTextWriter}} ?? global::System.IO.TextWriter.Null).Write({{options.LocalPrefix}}outputText);
                     {{space}}}
 
                     """);
@@ -633,7 +670,7 @@ public partial class MethodGenerator
             indent--;
             space = space[..^SPACE.Length];
             builder.AppendLine($"{space}}}");
-            builder.AppendLine($"{space}finally {{ if (!__bfInputBuffer.IsEmpty && {options.VariablePipeReader} is {{ }} __bfPipeReaderValue) __bfPipeReaderValue.AdvanceTo(__bfInputBuffer.Start, __bfInputBuffer.Start); }}");
+            builder.AppendLine($"{space}finally {{ if (!{options.LocalPrefix}__bfInputBuffer.IsEmpty && {options.VariablePipeReader} is {{ }} {options.LocalPrefix}__bfPipeReaderValue) {options.LocalPrefix}__bfPipeReaderValue.AdvanceTo({options.LocalPrefix}__bfInputBuffer.Start, {options.LocalPrefix}__bfInputBuffer.Start); }}");
         }
 
         #region UseListAsMemory generation
@@ -641,9 +678,9 @@ public partial class MethodGenerator
         {
             builder.AppendLine($$"""
                 {{space}}{{GeneratedCodeAttributeSource}}
-                {{space}}static global::System.Memory<byte> AsMemory(global::System.Collections.Generic.List<byte> self)
+                {{space}}static global::System.Memory<byte> {{options.LocalPrefix}}AsMemory(global::System.Collections.Generic.List<byte> {{options.LocalPrefix}}self)
                 {{space}}{
-                {{space}}{{SPACE}} return new global::System.Memory<byte>(global::System.Runtime.CompilerServices.Unsafe.As<global::Esolang.Brainfuck.__Generated.ListDummyHelper.ListDummy<byte>>(self).Items).Slice(0, self.Count);
+                {{space}}{{SPACE}} return new global::System.Memory<byte>(global::System.Runtime.CompilerServices.Unsafe.As<global::Esolang.Brainfuck.__Generated.ListDummyHelper.ListDummy<byte>>({{options.LocalPrefix}}self).Items).Slice(0, {{options.LocalPrefix}}self.Count);
                 {{space}}}
                 """);
         }
@@ -703,15 +740,15 @@ public partial class MethodGenerator
                 """,
             IncrementCurrent => $$"""
                 {{space}}{
-                {{space}}{{SPACE}}var value = {{options.VariableStack}}[{{options.VariableStackIndex}}];
-                {{space}}{{SPACE}}{{options.VariableStack}}[{{options.VariableStackIndex}}] = unchecked((byte)(value + 1));
+                {{space}}{{SPACE}}var {{options.LocalPrefix}}value = {{options.VariableStack}}[{{options.VariableStackIndex}}];
+                {{space}}{{SPACE}}{{options.VariableStack}}[{{options.VariableStackIndex}}] = unchecked((byte)({{options.LocalPrefix}}value + 1));
                 {{logCall(IncrementCurrent, space + SPACE)}}
                 {{space}}}
                 """,
             DecrementCurrent => $$"""
                 {{space}}{
-                {{space}}{{SPACE}}var value = {{options.VariableStack}}[{{options.VariableStackIndex}}];
-                {{space}}{{SPACE}}{{options.VariableStack}}[{{options.VariableStackIndex}}] = unchecked((byte)(value - 1));
+                {{space}}{{SPACE}}var {{options.LocalPrefix}}value = {{options.VariableStack}}[{{options.VariableStackIndex}}];
+                {{space}}{{SPACE}}{{options.VariableStack}}[{{options.VariableStackIndex}}] = unchecked((byte)({{options.LocalPrefix}}value - 1));
                 {{logCall(DecrementCurrent, space + SPACE)}}
                 {{space}}}
                 """,
@@ -759,39 +796,39 @@ public partial class MethodGenerator
                 };
                 return $$"""
                     {{space}}{
-                    {{space}}{{SPACE}}if (__bfInputBuffer.IsEmpty && !__bfInputExhausted && {{options.VariablePipeReader}} is { } __bfPipeReaderValue)
+                    {{space}}{{SPACE}}if ({{options.LocalPrefix}}__bfInputBuffer.IsEmpty && !{{options.LocalPrefix}}__bfInputExhausted && {{options.VariablePipeReader}} is { } {{options.LocalPrefix}}__bfPipeReaderValue)
                     {{space}}{{SPACE}}{
-                    {{space}}{{SPACE}}{{SPACE}}var result = await __bfPipeReaderValue.ReadAtLeastAsync(1{{withCancel}});
-                    {{space}}{{SPACE}}{{SPACE}}__bfInputBuffer = result.Buffer;
-                    {{space}}{{SPACE}}{{SPACE}}__bfInputExhausted = result.IsCompleted;
-                    {{space}}{{SPACE}}{{SPACE}}if (__bfInputBuffer.IsEmpty)
-                    {{space}}{{SPACE}}{{SPACE}}{{SPACE}}__bfPipeReaderValue.AdvanceTo(result.Buffer.End);
+                    {{space}}{{SPACE}}{{SPACE}}var {{options.LocalPrefix}}result = await {{options.LocalPrefix}}__bfPipeReaderValue.ReadAtLeastAsync(1{{withCancel}});
+                    {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfInputBuffer = {{options.LocalPrefix}}result.Buffer;
+                    {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfInputExhausted = {{options.LocalPrefix}}result.IsCompleted;
+                    {{space}}{{SPACE}}{{SPACE}}if ({{options.LocalPrefix}}__bfInputBuffer.IsEmpty)
+                    {{space}}{{SPACE}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfPipeReaderValue.AdvanceTo({{options.LocalPrefix}}result.Buffer.End);
                     {{space}}{{SPACE}}}
-                    {{space}}{{SPACE}}if (!__bfInputBuffer.IsEmpty && {{options.VariablePipeReader}} is { } __bfPipeReaderAdvance)
+                    {{space}}{{SPACE}}if (!{{options.LocalPrefix}}__bfInputBuffer.IsEmpty && {{options.VariablePipeReader}} is { } {{options.LocalPrefix}}__bfPipeReaderAdvance)
                     {{space}}{{SPACE}}{
-                    {{space}}{{SPACE}}{{SPACE}}global::System.Buffers.BuffersExtensions.CopyTo(__bfInputBuffer.Slice(0, 1), AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}}, 1).Span);
-                    {{space}}{{SPACE}}{{SPACE}}__bfInputBuffer = __bfInputBuffer.Slice(1);
-                    {{space}}{{SPACE}}{{SPACE}}if (__bfInputBuffer.IsEmpty)
-                    {{space}}{{SPACE}}{{SPACE}}{{SPACE}}__bfPipeReaderAdvance.AdvanceTo(__bfInputBuffer.Start);
+                    {{space}}{{SPACE}}{{SPACE}}global::System.Buffers.BuffersExtensions.CopyTo({{options.LocalPrefix}}__bfInputBuffer.Slice(0, 1), {{options.LocalPrefix}}AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}}, 1).Span);
+                    {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfInputBuffer = {{options.LocalPrefix}}__bfInputBuffer.Slice(1);
+                    {{space}}{{SPACE}}{{SPACE}}if ({{options.LocalPrefix}}__bfInputBuffer.IsEmpty)
+                    {{space}}{{SPACE}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfPipeReaderAdvance.AdvanceTo({{options.LocalPrefix}}__bfInputBuffer.Start);
                     {{space}}{{SPACE}}}
                     {{space}}}
                     """;
             }
             return $$"""
                 {{space}}{
-                {{space}}{{SPACE}}if (__bfInputBuffer.IsEmpty && !__bfInputExhausted && {{options.VariablePipeReader}} is { } __bfPipeReaderValue && __bfPipeReaderValue.TryRead(out var result))
+                {{space}}{{SPACE}}if ({{options.LocalPrefix}}__bfInputBuffer.IsEmpty && !{{options.LocalPrefix}}__bfInputExhausted && {{options.VariablePipeReader}} is { } {{options.LocalPrefix}}__bfPipeReaderValue && {{options.LocalPrefix}}__bfPipeReaderValue.TryRead(out var {{options.LocalPrefix}}result))
                 {{space}}{{SPACE}}{
-                {{space}}{{SPACE}}{{SPACE}}__bfInputBuffer = result.Buffer;
-                {{space}}{{SPACE}}{{SPACE}}__bfInputExhausted = result.IsCompleted;
-                {{space}}{{SPACE}}{{SPACE}}if (__bfInputBuffer.IsEmpty)
-                {{space}}{{SPACE}}{{SPACE}}{{SPACE}}__bfPipeReaderValue.AdvanceTo(result.Buffer.End);
+                {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfInputBuffer = {{options.LocalPrefix}}result.Buffer;
+                {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfInputExhausted = {{options.LocalPrefix}}result.IsCompleted;
+                {{space}}{{SPACE}}{{SPACE}}if ({{options.LocalPrefix}}__bfInputBuffer.IsEmpty)
+                {{space}}{{SPACE}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfPipeReaderValue.AdvanceTo({{options.LocalPrefix}}result.Buffer.End);
                 {{space}}{{SPACE}}}
-                {{space}}{{SPACE}}if (!__bfInputBuffer.IsEmpty && {{options.VariablePipeReader}} is { } __bfPipeReaderAdvance)
+                {{space}}{{SPACE}}if (!{{options.LocalPrefix}}__bfInputBuffer.IsEmpty && {{options.VariablePipeReader}} is { } {{options.LocalPrefix}}__bfPipeReaderAdvance)
                 {{space}}{{SPACE}}{
-                {{space}}{{SPACE}}{{SPACE}}global::System.Buffers.BuffersExtensions.CopyTo(__bfInputBuffer.Slice(0, 1), AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}}, 1).Span);
-                {{space}}{{SPACE}}{{SPACE}}__bfInputBuffer = __bfInputBuffer.Slice(1);
-                {{space}}{{SPACE}}{{SPACE}}if (__bfInputBuffer.IsEmpty)
-                {{space}}{{SPACE}}{{SPACE}}{{SPACE}}__bfPipeReaderAdvance.AdvanceTo(__bfInputBuffer.Start);
+                {{space}}{{SPACE}}{{SPACE}}global::System.Buffers.BuffersExtensions.CopyTo({{options.LocalPrefix}}__bfInputBuffer.Slice(0, 1), {{options.LocalPrefix}}AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}}, 1).Span);
+                {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfInputBuffer = {{options.LocalPrefix}}__bfInputBuffer.Slice(1);
+                {{space}}{{SPACE}}{{SPACE}}if ({{options.LocalPrefix}}__bfInputBuffer.IsEmpty)
+                {{space}}{{SPACE}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfPipeReaderAdvance.AdvanceTo({{options.LocalPrefix}}__bfInputBuffer.Start);
                 {{space}}{{SPACE}}}
                 {{space}}}
                 """;
@@ -810,16 +847,16 @@ public partial class MethodGenerator
                 };
                 return $$"""
                     {{space}}{
-                    {{space}}{{SPACE}}if ({{options.VariablePipeWriter}} is { } __bfPipeWriterValue) await __bfPipeWriterValue.WriteAsync(AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}},1){{withCancel}});
+                    {{space}}{{SPACE}}if ({{options.VariablePipeWriter}} is { } {{options.LocalPrefix}}__bfPipeWriterValue) await {{options.LocalPrefix}}__bfPipeWriterValue.WriteAsync({{options.LocalPrefix}}AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}},1){{withCancel}});
                     {{space}}}
                     """;
             }
             return $$"""
                 {{space}}{
-                {{space}}{{SPACE}}if ({{options.VariablePipeWriter}} is { } __bfPipeWriterValue)
+                {{space}}{{SPACE}}if ({{options.VariablePipeWriter}} is { } {{options.LocalPrefix}}__bfPipeWriterValue)
                 {{space}}{{SPACE}}{
-                {{space}}{{SPACE}}{{SPACE}}AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}}, 1).Span.CopyTo(__bfPipeWriterValue.GetSpan(1));
-                {{space}}{{SPACE}}{{SPACE}}__bfPipeWriterValue.Advance(1);
+                {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}AsMemory({{options.VariableStack}}).Slice({{options.VariableStackIndex}}, 1).Span.CopyTo({{options.LocalPrefix}}__bfPipeWriterValue.GetSpan(1));
+                {{space}}{{SPACE}}{{SPACE}}{{options.LocalPrefix}}__bfPipeWriterValue.Advance(1);
                 {{space}}{{SPACE}}}
                 {{space}}}
                 """;
@@ -1240,7 +1277,7 @@ public partial class MethodGenerator
         }
         static bool NeedsEnumeratorCancellation(MethodReturnKind returnKind, string? cancellationTokenName, IParameterSymbol parameter)
             => returnKind == MethodReturnKind.IAsyncEnumerableByte
-                && parameter.Name == cancellationTokenName
+                && Utils.MatchesBinderName(parameter.Name, cancellationTokenName)
                 && !parameter.GetAttributes().Any(static a => a.AttributeClass is { Name: "EnumeratorCancellationAttribute", ContainingNamespace.Name: "CompilerServices" });
 
         static bool TryGetParameterOptions(
@@ -1310,7 +1347,12 @@ public partial class MethodGenerator
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedOutputParameter, methodDeclarationSyntax.GetLocation(), typeName));
             }
 
-            var variableCancellation = binding.CancellationTokenName ?? string.Empty;
+            // Escape at emission too: idempotent for the escaped
+            // form the binder will return, and fixes the raw form
+            // it returns today for a keyword-named token.
+            var variableCancellation = binding.CancellationTokenName is null
+                ? string.Empty
+                : Utils.EscapeIdentifier(binding.CancellationTokenName);
             var variablePipeWriter = binding.OutputKind == MethodOutputKind.PipeWriter ? binding.OutputExpression : string.Empty;
             var variableTextWriter = binding.OutputKind == MethodOutputKind.TextWriter ? binding.OutputExpression : string.Empty;
             var variablePipeReader = binding.InputKind == MethodInputKind.PipeReader ? binding.InputExpression : string.Empty;
@@ -1323,7 +1365,7 @@ public partial class MethodGenerator
                     // Async iterators must carry EnumeratorCancellation on
                     // the implementation declaration, or the token from
                     // GetAsyncEnumerator is silently unconsumed (CS8425).
-                    $"{(NeedsEnumeratorCancellation(returnKind, binding.CancellationTokenName, p) ? "[global::System.Runtime.CompilerServices.EnumeratorCancellation] " : string.Empty)}{p.Type.ToDisplayString(FullyQualifiedNullableFormat)} {p.Name}")),
+                    $"{(NeedsEnumeratorCancellation(returnKind, binding.CancellationTokenName, p) ? "[global::System.Runtime.CompilerServices.EnumeratorCancellation] " : string.Empty)}{TypeDisplay(p.Type)} {Utils.EscapeIdentifier(p.Name)}")),
                 VariableCancellation: variableCancellation,
                 VariablePipeWriter: variablePipeWriter,
                 VariableTextWriter: variableTextWriter,
@@ -1391,7 +1433,8 @@ readonly record struct InternalOptions(
     string? VariableInputString,
     string? VariableLogger,
     bool UseListAsMemory = false,
-    bool UseAwait = false
+    bool UseAwait = false,
+    string LocalPrefix = ""
 )
 {
     [MemberNotNullWhen(true, nameof(VariablePipeWriter))]

@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Esolang.Brainfuck.Generator`: keyword-named methods, parameters, and containing types (for example `partial class @class` with `partial string @event(string @class)`) now compile in both the success path and the throwing error stub; the generated declaration escapes keyword and contextual-keyword identifiers instead of emitting the bare keyword. Generated local names (and the `AsMemory` local function) no longer collide with user names in scope: when a parameter, a method type parameter, or a containing-type member already uses a generated name (for example a `string stack` input parameter, a `<stackIndex>` type parameter, or a logger field named `stack`), every generated local is prefixed until it is unique, instead of failing with CS0136/CS0412 or shadowing the member. The generated `StreamReader` construction now qualifies `global::System.Text.Encoding`, so a member or type parameter named `System` no longer breaks it. The `[EnumeratorCancellation]` placement for `IAsyncEnumerable<byte>` methods now matches the shared binder's cancellation-token name in both its raw and escaped (`@event`) forms, so a keyword-named token keeps the attribute when Abstractions starts returning escaped names; token references in the generated body are likewise escaped at emission, which is idempotent for the escaped form.
+
 ## [4.1.1] - 2026-12-21
 
 ### Changed
