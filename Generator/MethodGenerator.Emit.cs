@@ -1277,7 +1277,7 @@ public partial class MethodGenerator
         }
         static bool NeedsEnumeratorCancellation(MethodReturnKind returnKind, string? cancellationTokenName, IParameterSymbol parameter)
             => returnKind == MethodReturnKind.IAsyncEnumerableByte
-                && parameter.Name == cancellationTokenName
+                && Utils.MatchesBinderName(parameter.Name, cancellationTokenName)
                 && !parameter.GetAttributes().Any(static a => a.AttributeClass is { Name: "EnumeratorCancellationAttribute", ContainingNamespace.Name: "CompilerServices" });
 
         static bool TryGetParameterOptions(
@@ -1347,7 +1347,12 @@ public partial class MethodGenerator
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnusedOutputParameter, methodDeclarationSyntax.GetLocation(), typeName));
             }
 
-            var variableCancellation = binding.CancellationTokenName ?? string.Empty;
+            // Escape at emission too: idempotent for the escaped
+            // form the binder will return, and fixes the raw form
+            // it returns today for a keyword-named token.
+            var variableCancellation = binding.CancellationTokenName is null
+                ? string.Empty
+                : Utils.EscapeIdentifier(binding.CancellationTokenName);
             var variablePipeWriter = binding.OutputKind == MethodOutputKind.PipeWriter ? binding.OutputExpression : string.Empty;
             var variableTextWriter = binding.OutputKind == MethodOutputKind.TextWriter ? binding.OutputExpression : string.Empty;
             var variablePipeReader = binding.InputKind == MethodInputKind.PipeReader ? binding.InputExpression : string.Empty;
