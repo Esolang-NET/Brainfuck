@@ -134,4 +134,22 @@
   <data name="NoneValue" xml:space="preserve">
     <value>(なし)</value>
   </data>
+  <data name="SyntaxPresetDescription" xml:space="preserve">
+    <value>土台にする構文プリセット: standard または ook。個別の --syntax-* オプションで上書きできます。--syntax-no-use-default-value とは併用できません。</value>
+  </data>
+  <data name="SyntaxPresetInvalidError" xml:space="preserve">
+    <value>--syntax-preset は standard または ook で指定してください。</value>
+  </data>
+  <data name="SyntaxPresetNoUseDefaultError" xml:space="preserve">
+    <value>--syntax-preset と --syntax-no-use-default-value は併用できません。</value>
+  </data>
+  <data name="StateCommandDescription" xml:space="preserve">
+    <value>state token を読み取り専用で検査し、内容を JSON で表示します（短いキー、null / false / 0 のフィールドは省略）。</value>
+  </data>
+  <data name="StateTokenArgumentDescription" xml:space="preserve">
+    <value>以前の step / run 結果の state token。</value>
+  </data>
+  <data name="StateSourceOptionDescription" xml:space="preserve">
+    <value>任意。指定すると token と照合します（ハッシュのみ token の検査には不要）。</value>
+  </data>
 </root>

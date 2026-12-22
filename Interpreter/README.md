@@ -43,6 +43,7 @@ dotnet-brainfuck step "++[>++<-]>." --steps 10
 | `dotnet-brainfuck [--state <token>] [--max-steps N] [source]` | Bounded execution: run to completion or a step limit, reporting status and a state token. |
 | `dotnet-brainfuck parse <source>` | Print parsed sequence and syntax fragments. |
 | `dotnet-brainfuck step [source] [--steps N]` | Execute up to a total step count and show the machine state. |
+| `dotnet-brainfuck state <token>` | Inspect a state token read-only and print its contents as JSON. |
 
 ## Step Subcommand
 
@@ -114,23 +115,59 @@ dotnet-brainfuck --state "$TOKEN"          # no limit: run to completion
 ```
 
 State tokens are interchangeable with the MCP server: a token issued by
-`brainfuck_step`/`brainfuck_run` resumes here and vice versa. The one
-exception is custom syntax (below): the CLI stores the effective syntax
-in the token and resumes it, while the MCP tools are default-syntax only
-and reject custom-syntax tokens as `invalid_request`. A token that does
+`brainfuck_step`/`brainfuck_run` resumes here and vice versa, custom
+alphabets included (the MCP tools take a `syntax`/`alphabet` argument
+and the token stores its syntax). The one exception is a legacy syntax
+(below): only the CLI resumes a syntax with a disabled or
+duplicate command token; the MCP tools reject such a token as
+`invalid_request` on resume, though `brainfuck_state` still inspects
+it. A token that does
 not embed the source (issued by the MCP tools with
 `includeStateSource: false`) requires the same source again, hash-checked;
 a supplied source that does not match the token is an error (exit code 1,
 or `invalid_request` JSON with `--json`), as is a malformed token.
 
+## State Subcommand
+
+`state <token>` inspects a state token read-only — without resuming or
+executing it — and prints its contents on stdout as one JSON line: the
+state JSON envelope, with one- or two-character keys and
+null / false / 0 fields omitted. The MCP `brainfuck_state` tool returns
+the same envelope in its `state` field.
+
+```bash
+dotnet-brainfuck state "$TOKEN"
+# {"v":1,"lg":1,"sr":"++>+.","st":3,"x":{"pc":3,"tp":1,"t":[2],"tl":2,"lc":1}}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `v` | Envelope format version (currently `1`). |
+| `lg` | Language tag (`1` = Brainfuck). |
+| `sr` | Embedded source; omitted for a hash-only token. |
+| `sh` | Source hash (hex) of a hash-only token; omitted when `sr` is present. A hash-only token needs no source for inspection. |
+| `sy` | Preset syntax name (`"ook"`); omitted for the default syntax and for a custom alphabet. Neither `sy` nor `cu` means the default syntax. |
+| `cu` | Custom alphabet, keyed by the standard command characters (`> < + - . , [ ]`); a legacy syntax is reported as stored (empty token = disabled command). |
+| `st` / `ic` / `cl` | Cumulative steps / input bytes consumed / input closed; omitted when `0` / `0` / `false`. |
+| `x` | Machine state: `pc` instruction index (equal to the program length for a completed state), `tp` tape pointer, `t` tape cells as a numeric array with trailing zeros trimmed, `tl` full tape length when trimmed, `lc` last command code (`0` comment, `1` `>`, `2` `<`, `3` `+`, `4` `-`, `5` `.`, `6` `,`, `7` `[`, `8` `]`; omitted before the first step). `pc`/`tp` are omitted when `0`. |
+
+An optional `--source TEXT` is checked against the token (equality for
+an embedded source, hash for a hash-only token). The syntax options do
+not apply to `state`: the token carries its syntax (an unknown
+preset name, or a preset combined with
+`--syntax-no-use-default-value`, is still an error). A malformed, tampered, or other-language token prints the
+`invalid_request` result JSON (`status`/`state`/`error`, the
+`brainfuck_state` shape) on stdout and exits `1`.
+
 ## Exit Codes
 
-| Status | `step` | Root bounded execution |
-| --- | --- | --- |
-| `completed` / `paused` / `step_limit` / `output_limit` | 0 | 0 |
-| `waiting_input` | 3 | — (root reads EOF as NUL) |
-| `timeout` | 124 | 124 |
-| `invalid_request` / `runtime_error` / argument errors | 1 | 1 |
+| Status | `step` | `state` | Root bounded execution |
+| --- | --- | --- | --- |
+| `completed` / `paused` / `step_limit` / `output_limit` | 0 | — | 0 |
+| `ok` | — | 0 | — |
+| `waiting_input` | 3 | — | — (root reads EOF as NUL) |
+| `timeout` | 124 | — | 124 |
+| `invalid_request` / `runtime_error` / argument errors | 1 | 1 | 1 |
 
 Ctrl+C exits quietly with code 130. The interactive root execution keeps
 its historical exit codes.
@@ -139,7 +176,8 @@ its historical exit codes.
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--syntax-no-use-default-value` | `-snd` | Disable default Brainfuck syntax assignment. |
+| `--syntax-no-use-default-value` | `-snd` | Disable default Brainfuck syntax assignment. Cannot be combined with `--syntax-preset`. |
+| `--syntax-preset` | | Syntax preset to start from: `standard` or `ook` (case-insensitive). Individual `--syntax-*` options override the preset. |
 | `--syntax-increment-pointer` | `-sip` | Configure token for pointer increment. |
 | `--syntax-decrement-pointer` | `-sdp` | Configure token for pointer decrement. (The historical misspelling `--syntax-dencrement-pointer` is kept as an alias.) |
 | `--syntax-increment-current` | `-sic` | Configure token for current cell increment. |
@@ -155,10 +193,18 @@ its historical exit codes.
 dotnet-brainfuck --syntax-increment-pointer R --syntax-decrement-pointer L "RRLL"
 dotnet-brainfuck parse --syntax-increment-current A --syntax-decrement-current B "AABB"
 dotnet-brainfuck step AAB --syntax-increment-current A --syntax-output B --steps 2
+dotnet-brainfuck step "Ook. Ook. Ook! Ook." --syntax-preset ook --steps 2
+# Ook base with one token replaced:
+dotnet-brainfuck step "Ook. Ook.出" --syntax-preset ook --syntax-output 出 --steps 2
 ```
 
 Syntax options are global and may be given before or after a subcommand.
-With `step` and bounded root execution the effective syntax is stored in
+`--syntax-preset` selects the base syntax and the individual options
+override it one token at a time; an individual option given an empty
+value counts as unspecified and keeps the base token. The preset cannot
+be combined with `--syntax-no-use-default-value` (no base syntax at
+all), which is an error, as is an unknown preset name. With `step` and
+bounded root execution the effective syntax is stored in
 issued state tokens, so resuming a custom-syntax token needs no syntax
 options; explicitly repeating the same syntax is accepted, and a
 different syntax is an error. State display (`next`/`last`) always uses

@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿using Esolang.Brainfuck.Processor;
+using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -8,9 +9,10 @@ namespace Esolang.Brainfuck.Interpreter.Step;
 // the CLI (dotnet-brainfuck) so that the MCP *_run/*_step tools and
 // the CLI step/root --json output have identical field names, status
 // vocabulary, and state shape, and a stateToken issued by one host
-// resumes in the other (custom-syntax tokens are the one exception:
-// only the CLI resumes those, because the MCP tools are
-// default-syntax only). This project is an internal implementation
+// resumes in the other (a legacy-syntax token, with a disabled or
+// duplicate command token, is the one exception: only the CLI
+// resumes those among the tools, because the MCP tools speak alphabets
+// only). This project is an internal implementation
 // detail of the two tools: it is not packed as its own NuGet
 // package, it is bundled into both tool packages.
 
@@ -176,6 +178,74 @@ public sealed record BrainfuckStepResult(
     [property: Description("Error or limit detail, or null when status is paused, waiting_input, or completed.")]
     string? Error);
 
+
+/// <summary>
+/// A custom Brainfuck alphabet as supplied to the MCP
+/// <c>brainfuck_run</c> / <c>brainfuck_step</c> tools: the eight
+/// token strings that stand for the commands in source text.
+/// Tokens must be non-empty and pairwise distinct; multi-character
+/// tokens are allowed and resolved by longest match while
+/// tokenizing, and text that does not start a token is a comment.
+/// Unlike Whitespace, the alphabet is part of a Brainfuck program's
+/// identity here: it is stored in issued state tokens, so resuming
+/// needs no alphabet argument, and re-specifying a different
+/// alphabet on resume is an <c>invalid_request</c>.
+/// </summary>
+/// <param name="IncrementPointer">Token standing for <c>&gt;</c>.</param>
+/// <param name="DecrementPointer">Token standing for <c>&lt;</c>.</param>
+/// <param name="IncrementCurrent">Token standing for <c>+</c>.</param>
+/// <param name="DecrementCurrent">Token standing for <c>-</c>.</param>
+/// <param name="Output">Token standing for <c>.</c>.</param>
+/// <param name="Input">Token standing for <c>,</c>.</param>
+/// <param name="Begin">Token standing for <c>[</c>.</param>
+/// <param name="End">Token standing for <c>]</c>.</param>
+public sealed record BrainfuckCustomAlphabet(
+    [property: JsonPropertyName("incrementPointer")]
+    [property: Description("Token standing for > (increment pointer). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? IncrementPointer,
+    [property: JsonPropertyName("decrementPointer")]
+    [property: Description("Token standing for < (decrement pointer). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? DecrementPointer,
+    [property: JsonPropertyName("incrementCurrent")]
+    [property: Description("Token standing for + (increment current cell). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? IncrementCurrent,
+    [property: JsonPropertyName("decrementCurrent")]
+    [property: Description("Token standing for - (decrement current cell). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? DecrementCurrent,
+    [property: JsonPropertyName("output")]
+    [property: Description("Token standing for . (output). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? Output,
+    [property: JsonPropertyName("input")]
+    [property: Description("Token standing for , (input). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? Input,
+    [property: JsonPropertyName("begin")]
+    [property: Description("Token standing for [ (loop begin). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? Begin,
+    [property: JsonPropertyName("end")]
+    [property: Description("Token standing for ] (loop end). Non-empty, distinct from the other seven tokens, at most 1024 characters.")]
+    string? End);
+
+/// <summary>
+/// Structured result of inspecting a state token read-only, shared
+/// by the MCP <c>brainfuck_state</c> tool and the CLI <c>state</c>
+/// subcommand (which prints the <see cref="State"/> envelope alone
+/// as JSON). The envelope uses one- or two-character keys and omits
+/// null / false / 0 fields; see <see cref="BrainfuckStateJson"/>.
+/// </summary>
+/// <param name="Status"><c>ok</c> when the token inspected to a valid state, otherwise <c>invalid_request</c>.</param>
+/// <param name="State">The state JSON envelope, or <see langword="null"/> for <c>invalid_request</c>.</param>
+/// <param name="Error">Error detail, or <see langword="null"/> on success.</param>
+public sealed record BrainfuckStateResult(
+    [property: JsonPropertyName("status")]
+    [property: Description("Outcome of the inspection: ok when the token decoded to a valid state, otherwise invalid_request. Always check this field; a rejected token is reported here rather than as a protocol error.")]
+    string Status,
+    [property: JsonPropertyName("state")]
+    [property: Description("The state JSON envelope: short keys (v format version, lg language tag 1 = Brainfuck, sr embedded source, sh source hash for a hash-only token, sy preset syntax name, cu custom alphabet keyed by command character, st cumulative steps, ic cumulative input consumed, cl input closed, x machine state with pc instruction index, tp tape pointer, t tape cells with trailing zeros trimmed, tl full tape length when trimmed, lc last command code), with null / false / 0 fields omitted. Neither sy nor cu means the default syntax. Null when status is invalid_request.")]
+    BrainfuckStateJson? State,
+    [property: JsonPropertyName("error")]
+    [property: Description("Error detail, or null when status is ok.")]
+    string? Error);
+
 /// <summary>
 /// Source-generated JSON metadata for the shared run/step result
 /// shapes (Native AOT safe). The MCP server uses it as its tool
@@ -187,6 +257,11 @@ public sealed record BrainfuckStepResult(
 [JsonSerializable(typeof(BrainfuckStepResult))]
 [JsonSerializable(typeof(BrainfuckStepState))]
 [JsonSerializable(typeof(BrainfuckStepWaitingForInput))]
+[JsonSerializable(typeof(BrainfuckCustomAlphabet))]
+[JsonSerializable(typeof(BrainfuckStateResult))]
+[JsonSerializable(typeof(BrainfuckStateJson))]
+[JsonSerializable(typeof(BrainfuckStateJsonCustomAlphabet))]
+[JsonSerializable(typeof(BrainfuckStateJsonMachineState))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(long?))]
 [JsonSerializable(typeof(int?))]

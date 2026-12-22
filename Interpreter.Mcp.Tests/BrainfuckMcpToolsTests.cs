@@ -641,9 +641,10 @@ public class BrainfuckMcpToolsTests
             await Assert.That(client.ServerInfo?.Version).DoesNotEndWith(".0.0.0");
 
             var tools = await client.ListToolsAsync(cancellationToken: cancellation.Token);
-            await Assert.That(tools.Count).IsEqualTo(2);
+            await Assert.That(tools.Count).IsEqualTo(3);
             await Assert.That(tools[0].Name).IsEqualTo("brainfuck_run");
             await Assert.That(tools[1].Name).IsEqualTo("brainfuck_step");
+            await Assert.That(tools[2].Name).IsEqualTo("brainfuck_state");
 
             var outputSchema = tools[0].ReturnJsonSchema?.GetRawText() ?? string.Empty;
             await Assert.That(outputSchema).Contains("completed");
@@ -660,6 +661,54 @@ public class BrainfuckMcpToolsTests
             await Assert.That(stepSchema).Contains("stateToken");
             await Assert.That(stepSchema).Contains("stateTokenUnavailableReason");
             await Assert.That(stepSchema).Contains("inputClosed");
+
+            var stateSchema = tools[2].ReturnJsonSchema?.GetRawText() ?? string.Empty;
+            await Assert.That(stateSchema).Contains("invalid_request");
+            await Assert.That(stateSchema).Contains("\"lg\"");
+            await Assert.That(stateSchema).Contains("custom alphabet");
+
+            // A custom alphabet object round-trips through the
+            // protocol, and its token inspects through
+            // brainfuck_state with the alphabet under cu.
+            var customResult = await client.CallToolAsync(
+                "brainfuck_step",
+                new Dictionary<string, object?>
+                {
+                    ["source"] = "↑↑出",
+                    ["steps"] = 1,
+                    ["alphabet"] = new Dictionary<string, object?>
+                    {
+                        ["incrementPointer"] = "→",
+                        ["decrementPointer"] = "←",
+                        ["incrementCurrent"] = "↑",
+                        ["decrementCurrent"] = "↓",
+                        ["output"] = "出",
+                        ["input"] = "入",
+                        ["begin"] = "始",
+                        ["end"] = "終",
+                    },
+                },
+                cancellationToken: cancellation.Token);
+            var customStructured = customResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(customStructured.GetProperty("status").GetString()).IsEqualTo("paused");
+            var customToken = customStructured.GetProperty("stateToken").GetString()
+                ?? throw new InvalidOperationException("stateToken missing");
+            var inspectResult = await client.CallToolAsync(
+                "brainfuck_state",
+                new Dictionary<string, object?> { ["state"] = customToken },
+                cancellationToken: cancellation.Token);
+            var inspectStructured = inspectResult.StructuredContent
+                ?? throw new InvalidOperationException("structuredContent missing");
+            await Assert.That(inspectStructured.GetProperty("status").GetString()).IsEqualTo("ok");
+            var envelope = inspectStructured.GetProperty("state");
+            await Assert.That(envelope.GetProperty("v").GetInt32()).IsEqualTo(1);
+            await Assert.That(envelope.GetProperty("lg").GetInt32()).IsEqualTo(1);
+            await Assert.That(envelope.GetProperty("sr").GetString()).IsEqualTo("↑↑出");
+            await Assert.That(envelope.GetProperty("cu").GetProperty("+").GetString()).IsEqualTo("↑");
+            await Assert.That(envelope.GetProperty("st").GetInt64()).IsEqualTo(1);
+            await Assert.That(envelope.TryGetProperty("sy", out _)).IsFalse();
+            await Assert.That(envelope.TryGetProperty("cl", out _)).IsFalse();
 
             var callResult = await client.CallToolAsync(
                 "brainfuck_run",

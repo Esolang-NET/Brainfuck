@@ -50,8 +50,9 @@ arguments. Point your MCP client at it, for example:
 
 | Tool | Description |
 | --- | --- |
-| `brainfuck_run` | Run a Brainfuck program (default syntax, from source or a state token) and return its output. |
+| `brainfuck_run` | Run a Brainfuck program (from source or a state token) and return its output. |
 | `brainfuck_step` | Execute a Brainfuck program up to a step count (re-execution or state-token resume) and return the machine state. |
+| `brainfuck_state` | Inspect a state token read-only and return its contents as short-key JSON. |
 
 `brainfuck_run` executes a program to completion or to a limit: input is
 supplied up front, there is no interactive I/O, and the server keeps no
@@ -83,25 +84,38 @@ while `steps` and `inputConsumed` are cumulative across resumes.
 Continuable results (`step_limit`, `timeout`, `output_limit`) carry a
 fresh `stateToken` that can be resumed in either `brainfuck_run` or
 `brainfuck_step`; `completed` and `invalid_request` results carry none.
-Both tools are default-syntax only: a state token carrying a custom
-syntax (for example from a CLI step command) is an `invalid_request`.
-Otherwise state tokens are interchangeable with the `dotnet-brainfuck`
-CLI: a token issued here resumes in `dotnet-brainfuck step --state` or
-the bounded root execution (`--state` / `--max-steps`), and a
-default-syntax token issued by the CLI resumes here, because both hosts
-share the same execution core and result shape (the CLI `step --json`
-output is exactly the `brainfuck_step` result shape, without the MCP
-server-side caps).
+Both execution tools accept a `syntax` argument selecting the alphabet
+the source is written in: `"standard"` (the default, `> < + - . , [ ]`),
+`"ook"` (the Ook! dialect), or `"custom"` together with an `alphabet`
+object (`{incrementPointer, decrementPointer, incrementCurrent,
+decrementCurrent, output, input, begin, end}`; passing the object alone
+also means custom). Alphabet tokens must be non-empty and pairwise
+distinct, at most 1,024 characters each; multi-character tokens resolve
+by longest match and other text is a comment. Unlike Whitespace, the
+alphabet is part of the program's identity here: it is stored in issued
+state tokens, so resuming needs no syntax argument, re-specifying the
+same syntax is allowed, and a different one is an `invalid_request`.
+The one syntax these tools cannot express is a legacy syntax with a
+disabled (empty) or duplicate command token, which an alphabet cannot express: such a token is an `invalid_request` on resume (but
+`brainfuck_state` still inspects it, below). Otherwise state tokens
+are interchangeable with the `dotnet-brainfuck` CLI: a token issued
+here resumes in `dotnet-brainfuck step --state` or the bounded root
+execution (`--state` / `--max-steps`), and a token issued by the CLI
+resumes here, because both hosts share the same execution core and
+result shape (the CLI `step --json` output is exactly the
+`brainfuck_step` result shape, without the MCP server-side caps).
 
 | Parameter | Default | Server-side cap | Meaning |
 | --- | --- | --- | --- |
-| `source` | (required unless `state` embeds it) | 1,000,000 characters | Brainfuck source, default syntax (`> < + - . , [ ]`) |
+| `source` | (required unless `state` embeds it) | 1,000,000 characters | Brainfuck source, in the syntax selected by `syntax`/`alphabet` |
 | `input` | none | 65,536 UTF-8 bytes | Input text, encoded as UTF-8; on resume, from the previous `inputConsumed` offset |
 | `maxSteps` | 10,000,000 | 100,000,000 | Maximum instructions executed by this call, including on resume |
 | `timeoutMs` | 5,000 | 30,000 | Execution timeout in milliseconds |
 | `maxOutputBytes` | 65,536 | 1,048,576 | Maximum output bytes returned by this call |
 | `state` | none | 1,000,000 characters | `stateToken` from an earlier `brainfuck_step`/`brainfuck_run` result; resumes from that state |
 | `includeStateSource` | `true` | — | Embed the source in an issued `stateToken`; `false` issues a hash-only token |
+| `syntax` | `standard` | — | `standard`, `ook`, or `custom` (with `alphabet`); on resume, omit it or repeat the token's syntax |
+| `alphabet` | none | 1,024 characters per token | Custom alphabet object; passing it alone means `syntax: "custom"` |
 
 The structured result contains `status` (`completed`, `step_limit`, `timeout`,
 `output_limit`, `invalid_request`, or `runtime_error` — always check this
@@ -152,7 +166,7 @@ complete, in which case reads past the end yield NUL as in
 
 | Parameter | Default | Server-side cap | Meaning |
 | --- | --- | --- | --- |
-| `source` | (required unless `state` embeds it) | 1,000,000 characters | Brainfuck source, default syntax (`> < + - . , [ ]`) |
+| `source` | (required unless `state` embeds it) | 1,000,000 characters | Brainfuck source, in the syntax selected by `syntax`/`alphabet` |
 | `input` | none | 65,536 UTF-8 bytes | Input text in full (re-execution) or from the previous `inputConsumed` offset (resume), encoded as UTF-8 |
 | `steps` | 1,000 | 100,000,000 | Total step count to reach from the start (`0` observes the initial state); mutually exclusive with `state` |
 | `inputClosed` | `false` | — | Declare the input complete (EOF yields NUL instead of `waiting_input`); stored in the issued token |
@@ -161,6 +175,8 @@ complete, in which case reads past the end yield NUL as in
 | `state` | none | 1,000,000 characters | `stateToken` from an earlier result; resumes incrementally from that state |
 | `advanceSteps` | 1,000 | 100,000,000 | Incremental step count when resuming from `state` (`0` observes the resumed state) |
 | `includeStateSource` | `true` | — | Embed the source in the issued `stateToken`; `false` issues a hash-only token |
+| `syntax` | `standard` | — | `standard`, `ook`, or `custom` (with `alphabet`); on resume, omit it or repeat the token's syntax |
+| `alphabet` | none | 1,024 characters per token | Custom alphabet object; passing it alone means `syntax: "custom"` |
 
 The structured result contains `status` (`paused` when the requested step
 count was reached, `waiting_input`, `completed`, `timeout`,
@@ -180,11 +196,45 @@ into a token, in which case `stateTokenUnavailableReason` explains why
 otherwise it holds `tape` (cell values in a window of radius 32 around
 the pointer), `tapeStart`, `tapeLength`, `pointer`, `cell`,
 `sequenceIndex`, `nextCommand`, and `lastCommand` (each one of
-`> < + - . , [ ]` or `comment`; `nextCommand` is `null` once finished
-and `lastCommand` is `null` before the first step). `error` is `null`
+`> < + - . , [ ]` or `comment`, always the standard command characters
+even for a custom-alphabet program; `nextCommand` is `null` once
+finished and `lastCommand` is `null` before the first step). `error` is `null`
 for `paused`, `waiting_input`, and `completed`. Comment (non-command)
 characters count as steps, as in `brainfuck_run`, and `requestedSteps`
 reports the clamped request even for `invalid_request`.
+
+`brainfuck_state` inspects a state token read-only, without resuming
+or executing it, and returns its contents in the `state` field as the
+state JSON envelope: one- or two-character keys with
+null / false / 0 fields omitted, meant for machines rather than
+reading. The CLI `dotnet-brainfuck state <token>` subcommand prints
+the same envelope alone as JSON.
+
+| Parameter | Default | Server-side cap | Meaning |
+| --- | --- | --- | --- |
+| `state` | (required) | 1,000,000 characters | `stateToken` from an earlier result, or from the CLI |
+| `source` | none | 1,000,000 characters | Optional; checked against the token when supplied. A hash-only token does not require it for inspection |
+
+A token whose stored trimmed tape exceeds 1,048,576 cells is
+`invalid_request`, so a compressed token cannot amplify into an
+unbounded response; the CLI `state` subcommand has no such cap.
+
+The structured result contains `status` (`ok` or `invalid_request`),
+`state` (the envelope, or `null` for `invalid_request`), and `error`.
+The envelope keys are `v` (format version, currently `1`), `lg`
+(language tag, `1` = Brainfuck), `sr` (embedded source) or `sh`
+(source hash hex of a hash-only token), `sy` (preset syntax name,
+currently only `"ook"`) or `cu` (custom alphabet keyed by the standard
+command characters `> < + - . , [ ]`; neither `sy` nor `cu` means the
+default syntax, and a legacy syntax is reported as stored), `st`
+(cumulative steps), `ic` (cumulative input consumed), `cl` (input
+closed), and `x` (machine state: `pc` instruction index, equal to the
+program length for a completed state; `tp` tape pointer; `t` tape
+cells as a numeric array with trailing zeros trimmed; `tl` full tape
+length when trimmed; `lc` last command code, `0` comment through `8`
+`]`, omitted before the first step). For example, a token paused after
+three steps of `++>+.` inspects as
+`{"v":1,"lg":1,"sr":"++>+.","st":3,"x":{"pc":3,"tp":1,"t":[2],"tl":2,"lc":1}}`.
 
 ## See also
 

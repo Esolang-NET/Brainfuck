@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Esolang-NET/brainfuck-mcp",
   "title": "Brainfuck (Esolang-NET)",
-  "description": "Run and step Brainfuck via bounded brainfuck_run and brainfuck_step MCP tools with state tokens.",
+  "description": "Run, step, and inspect Brainfuck state via bounded MCP tools with state tokens.",
   "version": "4.1.2",
   "repository": {
     "url": "https://github.com/Esolang-NET/Brainfuck",
