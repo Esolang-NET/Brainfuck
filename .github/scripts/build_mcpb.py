@@ -38,6 +38,8 @@ warns about the size).
 import argparse
 import json
 import os
+import queue
+import re
 import shutil
 import struct
 import subprocess
@@ -71,7 +73,13 @@ def fail(message):
 
 def probe_server(exe, call_tool=False):
     """Run initialize + tools/list (and optionally one brainfuck_run call)
-    against the MCP server at *exe* over stdio; return the result objects."""
+    against the MCP server at *exe* over stdio; return the result objects.
+
+    Every read is time-bounded, responses must carry the request id
+    (server notifications are skipped), and the server must exit cleanly
+    once stdin closes, so a wedged or crashing binary fails the probe
+    instead of stalling or silently passing it.
+    """
     requests = [
         {
             "jsonrpc": "2.0",
@@ -104,33 +112,67 @@ def probe_server(exe, call_tool=False):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
         bufsize=1,
     )
     stderr_lines = []
+    stdout_lines = queue.Queue()
 
     def drain_stderr():
         for line in proc.stderr:
             stderr_lines.append(line.rstrip())
 
-    thread = threading.Thread(target=drain_stderr, daemon=True)
-    thread.start()
+    def drain_stdout():
+        for line in proc.stdout:
+            stdout_lines.put(line)
+        stdout_lines.put(None)
+
+    stderr_thread = threading.Thread(target=drain_stderr, daemon=True)
+    stdout_thread = threading.Thread(target=drain_stdout, daemon=True)
+    stderr_thread.start()
+    stdout_thread.start()
+
+    def diagnostics():
+        stderr_thread.join(timeout=2)
+        return f"stderr: {stderr_lines}"
+
     results = {}
+    failure = None
     try:
         for request in requests:
-            proc.stdin.write(json.dumps(request, separators=(",", ":")) + "\n")
-            proc.stdin.flush()
+            try:
+                proc.stdin.write(json.dumps(request, separators=(",", ":")) + "\n")
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError) as error:
+                failure = f"{exe} stdin closed while sending {request['method']}: {error}; {diagnostics()}"
+                break
             if "id" not in request:
                 continue
-            line = proc.stdout.readline()
-            if not line:
-                fail(
-                    f"{exe} closed stdout waiting for id={request['id']}; "
-                    f"stderr: {stderr_lines}"
-                )
-            response = json.loads(line)
-            if "error" in response:
-                fail(f"{exe} returned an error for id={request['id']}: {response['error']}")
-            results[request["id"]] = response["result"]
+            while True:
+                try:
+                    line = stdout_lines.get(timeout=30)
+                except queue.Empty:
+                    failure = (
+                        f"{exe} did not answer id={request['id']} within 30s; "
+                        f"{diagnostics()}"
+                    )
+                    break
+                if line is None:
+                    failure = (
+                        f"{exe} closed stdout waiting for id={request['id']}; "
+                        f"{diagnostics()}"
+                    )
+                    break
+                response = json.loads(line)
+                if response.get("id") != request["id"]:
+                    continue  # server-initiated notification; keep waiting
+                if "error" in response:
+                    failure = f"{exe} returned an error for id={request['id']}: {response['error']}"
+                else:
+                    results[request["id"]] = response["result"]
+                break
+            if failure:
+                break
     finally:
         try:
             proc.stdin.close()
@@ -141,6 +183,12 @@ def probe_server(exe, call_tool=False):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
+            if failure is None:
+                failure = f"{exe} did not exit within 10s of stdin closing; {diagnostics()}"
+    if failure is None and proc.returncode != 0:
+        failure = f"{exe} exited with code {proc.returncode}; {diagnostics()}"
+    if failure is not None:
+        fail(failure)
     return results
 
 
@@ -157,6 +205,12 @@ def check_probe(exe, initialize, tools_list, expect_version=None):
     if tool_names != ["brainfuck_run", "brainfuck_step"]:
         fail(f"{exe}: tools/list returned {tool_names}, expected brainfuck_run/brainfuck_step")
     return server_info
+
+
+def check_hello_world(exe, call_result):
+    structured = call_result.get("structuredContent") or {}
+    if structured.get("status") != "completed" or structured.get("outputText") != "Hello World!\n":
+        fail(f"{exe}: brainfuck_run Hello World failed: {call_result}")
 
 
 def png_size(path):
@@ -183,14 +237,14 @@ def stage_icon(source, dest):
         exe = shutil.which(command[0])
         if exe:
             result = subprocess.run(
-                [exe, str(source), "-resize", "512x512", str(dest)],
+                [exe, str(source), "-strip", "-resize", "512x512!", str(dest)],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
             )
             if result.returncode == 0 and dest.is_file():
                 return png_size(dest)
-            print(f"Icon resize with {command[0]} failed, copying as-is: {result.stderr.strip()}")
-            break
+            print(f"Icon resize with {command[0]} failed: {result.stderr.strip()}")
     shutil.copy2(source, dest)
     return png_size(dest)
 
@@ -202,7 +256,7 @@ def build_manifest(rid, version, server_json, initialize, tools_list, icon_size)
         f"{server_json['description']} "
         f"On platforms or architectures without a bundle, run `{FALLBACK}` instead."
     )
-    instructions = initialize.get("instructions", server_json["description"])
+    instructions = initialize.get("instructions") or server_json["description"]
     long_description = (
         f"{instructions}\n\n"
         f"This bundle contains the native {rid} build of {TOOL} and needs no "
@@ -214,7 +268,7 @@ def build_manifest(rid, version, server_json, initialize, tools_list, icon_size)
         "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/dist/mcpb-manifest-v0.3.schema.json",
         "manifest_version": "0.3",
         "name": TOOL,
-        "display_name": initialize["serverInfo"].get("title", TOOL),
+        "display_name": initialize["serverInfo"].get("title") or TOOL,
         "version": version,
         "description": description,
         "long_description": long_description,
@@ -264,7 +318,7 @@ def run_mcpb(mcpb_cli, args):
     # so allow rolling forward to the installed major version.
     env = dict(os.environ, DOTNET_ROLL_FORWARD="LatestMajor")
     result = subprocess.run(
-        [str(mcpb_cli), *args], capture_output=True, text=True, env=env
+        [str(mcpb_cli), *args], capture_output=True, text=True, encoding="utf-8", env=env
     )
     output = (result.stdout + result.stderr).strip()
     if output:
@@ -289,7 +343,12 @@ def fix_executable_bit(bundle, entry_point):
             new_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
             new_info.compress_type = zipfile.ZIP_DEFLATED
             new_info.create_system = 3  # Unix, so external_attr carries the mode
-            mode = 0o100755 if info.filename == entry_point else 0o100644
+            if info.is_dir():
+                mode = 0o40755
+            elif info.filename == entry_point:
+                mode = 0o100755
+            else:
+                mode = 0o100644
             new_info.external_attr = mode << 16
             zout.writestr(new_info, zin.read(info.filename))
     tmp.replace(bundle)
@@ -305,7 +364,7 @@ def smoke_test_bundle(bundle, staging_root):
     with zipfile.ZipFile(bundle) as zf:
         names = zf.namelist()
         expected = {"manifest.json", f"server/{TOOL}", "icon.png", "LICENSE"}
-        if set(names) != expected:
+        if set(names) != expected or len(names) != len(expected):
             fail(f"{bundle}: contents {sorted(names)} != expected {sorted(expected)}")
         zf.extractall(unpack_dir)
     exe = unpack_dir / "server" / TOOL
@@ -317,10 +376,7 @@ def smoke_test_bundle(bundle, staging_root):
         fail(f"{bundle}: live initialize differs from the static response")
     if results[2] != static["tools/list"]:
         fail(f"{bundle}: live tools/list differs from the static response")
-    call = results[3]
-    structured = call.get("structuredContent") or {}
-    if structured.get("status") != "completed" or structured.get("outputText") != "Hello World!\n":
-        fail(f"{bundle}: brainfuck_run Hello World smoke failed: {call}")
+    check_hello_world(bundle, results[3])
     print(f"Smoke test passed for {bundle}")
 
 
@@ -352,10 +408,11 @@ def main():
     args = parser.parse_args()
 
     if args.probe:
-        results = probe_server(args.probe)
+        results = probe_server(args.probe, call_tool=True)
         server_info = check_probe(
             args.probe, results[1], results[2], expect_version=args.expect_version
         )
+        check_hello_world(args.probe, results[3])
         print(
             f"Probe passed for {args.probe}: "
             f"{server_info['name']} {server_info.get('version')}, "
@@ -366,7 +423,7 @@ def main():
     if not (args.tag and args.executables_dir and args.output_dir and args.mcpb_cli):
         parser.error("build mode requires --tag, --executables-dir, --output-dir and --mcpb-cli")
     tag = args.tag
-    if not tag.startswith("v") or "/" in tag or any(c.isspace() for c in tag):
+    if not re.fullmatch(r"v[0-9][^/\s]*", tag):
         fail(f"Release tag must look like v<version>, got: {tag}")
     version = tag[1:]
 
@@ -388,6 +445,7 @@ def main():
     # Capture the static responses once from the host-RID executable; they
     # are platform-independent and shared by every bundle.
     host_exe = executables[HOST_RID]
+    host_exe.chmod(0o755)
     results = probe_server(host_exe)
     initialize, tools_list = results[1], results[2]
     check_probe(host_exe, initialize, tools_list, expect_version=version)
@@ -396,12 +454,17 @@ def main():
         shutil.rmtree(args.staging_dir)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
+    # Stage the icon once so every bundle carries identical bytes.
+    args.staging_dir.mkdir(parents=True, exist_ok=True)
+    staged_icon = args.staging_dir / "icon.png"
+    icon_size = stage_icon(args.icon, staged_icon)
+
     bundles = []
     for rid in RID_PLATFORMS:
         ext = ".exe" if rid == "win-x64" else ""
         stage = args.staging_dir / rid
         (stage / "server").mkdir(parents=True)
-        icon_size = stage_icon(args.icon, stage / "icon.png")
+        shutil.copy2(staged_icon, stage / "icon.png")
         manifest = build_manifest(
             rid, version, server_json, initialize, tools_list, icon_size
         )
@@ -421,21 +484,21 @@ def main():
         run_mcpb(args.mcpb_cli, ["pack", str(stage), str(bundle)])
         if not bundle.is_file() or bundle.stat().st_size == 0:
             fail(f"mcpb pack did not produce {bundle}")
-        if not ext:
-            fix_executable_bit(bundle, f"server/{TOOL}")
-            # The rewritten zip must still be readable as a bundle.
-            run_mcpb(args.mcpb_cli, ["info", str(bundle)])
+        # Windows ignores Unix mode bits, but mark the entry point
+        # executable there too so every bundle is uniform.
+        fix_executable_bit(bundle, f"server/{TOOL}{ext}")
+        # The rewritten zip must still be readable as a bundle.
+        run_mcpb(args.mcpb_cli, ["info", str(bundle)])
         # The packed bundle must contain exactly the staged files, with the
         # executable bit preserved on non-Windows entry points.
         with zipfile.ZipFile(bundle) as zf:
             infos = {info.filename: info for info in zf.infolist()}
         expected = {"manifest.json", f"server/{TOOL}{ext}", "icon.png", "LICENSE"}
-        if set(infos) != expected:
+        if set(infos) != expected or len(infos) != len(expected):
             fail(f"{bundle}: contents {sorted(infos)} != expected {sorted(expected)}")
-        if not ext:
-            mode = infos[f"server/{TOOL}"].external_attr >> 16
-            if not mode & 0o111:
-                fail(f"{bundle}: server/{TOOL} lost its executable bit (mode {oct(mode)})")
+        mode = infos[f"server/{TOOL}{ext}"].external_attr >> 16
+        if not mode & 0o111:
+            fail(f"{bundle}: server/{TOOL}{ext} lost its executable bit (mode {oct(mode)})")
         bundles.append(bundle)
         print(f"Packed {bundle} ({bundle.stat().st_size} bytes)")
 

@@ -105,8 +105,9 @@ jobs:
             echo "::error::Expected exactly one dotnet-brainfuck-mcp.win-x64.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
             exit 1
           fi
-          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-brainfuck-mcp.exe', 'artifacts/smoke')" "${pkgs[0]}"
-          python .github/scripts/build_mcpb.py --probe artifacts/smoke/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "${tag#v}"
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-brainfuck-mcp.exe', 'smoke-temp')" "${pkgs[0]}"
+          python .github/scripts/build_mcpb.py --probe smoke-temp/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "${tag#v}"
+          rm -rf smoke-temp
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
@@ -206,30 +207,36 @@ jobs:
       # RID, for bundle-capable MCP clients without a .NET SDK. Built
       # here, after extraction and before attestation/staging, so a
       # malformed bundle fails the release before anything is pushed.
-      # mcpb.cli is pinned deliberately and installed from nuget.org only
-      # (the explicit --source keeps the GitHub Packages source added
-      # above from shadowing it); the version check also pins the source
-      # commit the tool reports. It targets net8.0 while this job
-      # installs .NET 10/11, hence DOTNET_ROLL_FORWARD=LatestMajor (also
-      # set inside build_mcpb.py for its own mcpb invocations).
+      # mcpb.cli runs inside this privileged job, so it is pinned by
+      # version and SHA-256: the .nupkg is downloaded from nuget.org,
+      # digest-checked, and installed from that local file only (the
+      # explicit --source also keeps the GitHub Packages source added
+      # above from shadowing it). The --version check then pins the
+      # exact build, source commit included. mcpb.cli targets net8.0
+      # while this job installs .NET 10/11, hence
+      # DOTNET_ROLL_FORWARD=LatestMajor (also set inside build_mcpb.py
+      # for its own mcpb invocations). Keep the pin in sync with aot.yml.
       - name: Install mcpb CLI
         env:
           MCPB_CLI_VERSION: '0.3.5'
+          MCPB_CLI_SHA256: '5a62d83e8f87582024871d413de020ced8603a1c15f185f831b6b448629e975f'
+          MCPB_CLI_VERSION_STRING: '0.3.5+b69dcabc062903e1e883aac77ab6295e245263c8'
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p artifacts/mcpb-tools-source
+          curl --fail --proto '=https' --retry 3 -sSLo "artifacts/mcpb-tools-source/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" \
+            "https://api.nuget.org/v3-flatcontainer/mcpb.cli/${MCPB_CLI_VERSION}/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
+          echo "${MCPB_CLI_SHA256}  artifacts/mcpb-tools-source/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" | sha256sum --check -
           dotnet tool install mcpb.cli --version "$MCPB_CLI_VERSION" \
             --tool-path artifacts/mcpb-tools \
-            --source https://api.nuget.org/v3/index.json
+            --source "$PWD/artifacts/mcpb-tools-source"
           version=$(DOTNET_ROLL_FORWARD=LatestMajor artifacts/mcpb-tools/mcpb --version)
           echo "mcpb.cli version: $version"
-          case "$version" in
-            "$MCPB_CLI_VERSION"+*) ;;
-            *)
-              echo "::error::Expected mcpb.cli $MCPB_CLI_VERSION, got: $version"
-              exit 1
-              ;;
-          esac
+          if [ "$version" != "$MCPB_CLI_VERSION_STRING" ]; then
+            echo "::error::Expected mcpb.cli $MCPB_CLI_VERSION_STRING, got: $version"
+            exit 1
+          fi
 
       - name: Build .mcpb bundles
         env:

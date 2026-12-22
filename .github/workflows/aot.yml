@@ -121,9 +121,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' Directory.Build.props)
+          version=$(dotnet msbuild Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -getProperty:Version)
           if [ -z "$version" ]; then
-            echo "::error::Could not read VersionPrefix from Directory.Build.props"
+            echo "::error::Could not read Version from the MCP project"
             exit 1
           fi
           shopt -s nullglob
@@ -132,8 +132,60 @@ jobs:
             echo "::error::Expected exactly one dotnet-brainfuck-mcp.win-x64.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
             exit 1
           fi
-          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-brainfuck-mcp.exe', 'artifacts/smoke')" "${pkgs[0]}"
-          python .github/scripts/build_mcpb.py --probe artifacts/smoke/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "$version"
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-brainfuck-mcp.exe', 'smoke-temp')" "${pkgs[0]}"
+          python .github/scripts/build_mcpb.py --probe smoke-temp/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "$version"
+          rm -rf smoke-temp
+
+      # Exercise the release bundle-building path (manifest generation,
+      # mcpb validate/pack, executable-bit fix, unpack smoke test) before
+      # merge; only the linux-x64 executable is real here, the other RIDs
+      # get copies of it, which is enough because packing reads the
+      # embedded static responses instead of running foreign binaries.
+      # Keep the mcpb.cli pin in sync with release.yml.
+      - name: Build .mcpb bundles (CI exercise)
+        if: matrix.rid == 'linux-x64'
+        env:
+          MCPB_CLI_VERSION: '0.3.5'
+          MCPB_CLI_SHA256: '5a62d83e8f87582024871d413de020ced8603a1c15f185f831b6b448629e975f'
+          MCPB_CLI_VERSION_STRING: '0.3.5+b69dcabc062903e1e883aac77ab6295e245263c8'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(dotnet msbuild Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -getProperty:Version)
+          tag="v${version}"
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-brainfuck-mcp.linux-x64.*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one dotnet-brainfuck-mcp.linux-x64.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
+            exit 1
+          fi
+          mkdir -p smoke-temp/executables smoke-temp/mcpb-tools-source
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/linux-x64/dotnet-brainfuck-mcp', 'smoke-temp/extract')" "${pkgs[0]}"
+          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+            ext=""
+            if [ "$rid" = "win-x64" ]; then ext=".exe"; fi
+            cp smoke-temp/extract/tools/any/linux-x64/dotnet-brainfuck-mcp "smoke-temp/executables/dotnet-brainfuck-mcp-${tag}-${rid}${ext}"
+            chmod +x "smoke-temp/executables/dotnet-brainfuck-mcp-${tag}-${rid}${ext}"
+          done
+          curl --fail --proto '=https' --retry 3 -sSLo "smoke-temp/mcpb-tools-source/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" \
+            "https://api.nuget.org/v3-flatcontainer/mcpb.cli/${MCPB_CLI_VERSION}/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
+          echo "${MCPB_CLI_SHA256}  smoke-temp/mcpb-tools-source/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" | sha256sum --check -
+          dotnet tool install mcpb.cli --version "$MCPB_CLI_VERSION" \
+            --tool-path smoke-temp/mcpb-tools \
+            --source "$PWD/smoke-temp/mcpb-tools-source"
+          tool_version=$(DOTNET_ROLL_FORWARD=LatestMajor smoke-temp/mcpb-tools/mcpb --version)
+          if [ "$tool_version" != "$MCPB_CLI_VERSION_STRING" ]; then
+            echo "::error::Expected mcpb.cli $MCPB_CLI_VERSION_STRING, got: $tool_version"
+            exit 1
+          fi
+          python3 .github/scripts/build_mcpb.py \
+            --tag "$tag" \
+            --executables-dir smoke-temp/executables \
+            --output-dir smoke-temp/mcpb \
+            --staging-dir smoke-temp/mcpb-staging \
+            --mcpb-cli smoke-temp/mcpb-tools/mcpb
+          ls -l smoke-temp/mcpb
+          rm -rf smoke-temp
 
       - name: Upload Artifact (CI)
         uses: actions/upload-artifact@v7

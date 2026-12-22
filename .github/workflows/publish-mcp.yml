@@ -67,17 +67,35 @@ jobs:
           exit 1
 
       - name: Inject .mcpb packages into the submission server.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          version=$(jq -r '.version' "$SERVER_JSON")
+          version=$(jq -r '.version // empty' "$SERVER_JSON")
+          if [ -z "$version" ]; then
+            echo "::error::server.json has no version" >&2
+            exit 1
+          fi
           tag="v${version}"
           entries='[]'
           for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
             asset="dotnet-brainfuck-mcp-${tag}-${rid}.mcpb"
             url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${asset}"
             echo "Downloading $url"
-            if ! curl --fail -sSLo "$asset" "$url"; then
+            if ! curl --fail --proto '=https' --retry 3 -sSLo "$asset" "$url"; then
               echo "::error::Could not download ${asset} from the ${tag} GitHub Release. Run the release workflow for ${tag} first; the .mcpb assets must exist before publishing to the MCP Registry." >&2
+              exit 1
+            fi
+            # The digest registered below must be the attested release
+            # asset's, not whatever the mutable release URL serves now:
+            # verify the build-provenance attestation from release.yml
+            # and the bundle manifest's name/version before hashing.
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY"
+            manifest=$(unzip -p "$asset" manifest.json)
+            if ! jq -e --arg version "$version" \
+                '.name == "dotnet-brainfuck-mcp" and .version == $version' \
+                <<<"$manifest" > /dev/null; then
+              echo "::error::${asset} manifest.json name/version does not match dotnet-brainfuck-mcp ${version}" >&2
               exit 1
             fi
             sha256=$(sha256sum "$asset" | cut -d' ' -f1)
