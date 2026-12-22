@@ -275,7 +275,7 @@ public static class BrainfuckMcpTools
         "source for inspection (sh is reported instead of sr); a supplied source is checked " +
         "against the token. A completed state and a legacy syntax (a disabled or duplicate " +
         "command token) are reported as stored. The CLI dotnet-brainfuck state subcommand prints " +
-        "the same envelope alone as JSON. Check the status field: ok, or invalid_request for a " +
+        "the same envelope alone as JSON. Check the status field: completed, or invalid_request for a " +
         "malformed, tampered, other-language, or mismatched-source token.")]
     public static async Task<BrainfuckStateResult> StateAsync(
         [Description("State token (stateToken) from an earlier brainfuck_step or brainfuck_run result, or from the dotnet-brainfuck CLI. The token is opaque and must be passed back unchanged.")] string? state = null,

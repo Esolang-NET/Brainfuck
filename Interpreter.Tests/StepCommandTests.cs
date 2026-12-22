@@ -613,7 +613,7 @@ public class StepCommandTests
         await Assert.That(mcpStep.Error ?? string.Empty).Contains("legacy syntax");
 
         var inspected = await BrainfuckMcpTools.StateAsync(state: token);
-        await Assert.That(inspected.Status).IsEqualTo("ok");
+        await Assert.That(inspected.Status).IsEqualTo("completed");
         await Assert.That(inspected.State?.CustomAlphabet?.Input)
             .IsEqualTo(string.Empty);
     }

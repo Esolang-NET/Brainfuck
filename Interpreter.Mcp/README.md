@@ -222,7 +222,7 @@ A token whose stored trimmed tape exceeds 1,048,576 cells is
 `invalid_request`, so a compressed token cannot amplify into an
 unbounded response; the CLI `state` subcommand has no such cap.
 
-The structured result contains `status` (`ok` or `invalid_request`),
+The structured result contains `status` (`completed` or `invalid_request`),
 `state` (the envelope, or `null` for `invalid_request`), and `error`.
 The envelope keys are `v` (format version, currently `1`), `lg`
 (language tag, `1` = Brainfuck), `sr` (embedded source) or `sh`

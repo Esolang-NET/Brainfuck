@@ -232,18 +232,18 @@ public sealed record BrainfuckCustomAlphabet(
 /// as JSON). The envelope uses one- or two-character keys and omits
 /// null / false / 0 fields; see <see cref="BrainfuckStateJson"/>.
 /// </summary>
-/// <param name="Status"><c>ok</c> when the token inspected to a valid state, otherwise <c>invalid_request</c>.</param>
+/// <param name="Status"><c>completed</c> when the token inspected to a valid state, otherwise <c>invalid_request</c>.</param>
 /// <param name="State">The state JSON envelope, or <see langword="null"/> for <c>invalid_request</c>.</param>
 /// <param name="Error">Error detail, or <see langword="null"/> on success.</param>
 public sealed record BrainfuckStateResult(
     [property: JsonPropertyName("status")]
-    [property: Description("Outcome of the inspection: ok when the token decoded to a valid state, otherwise invalid_request. Always check this field; a rejected token is reported here rather than as a protocol error.")]
+    [property: Description("Outcome of the inspection: completed when the token decoded to a valid state, otherwise invalid_request. Always check this field; a rejected token is reported here rather than as a protocol error.")]
     string Status,
     [property: JsonPropertyName("state")]
     [property: Description("The state JSON envelope: short keys (v format version, lg language tag 1 = Brainfuck, sr embedded source, sh source hash for a hash-only token, sy preset syntax name, cu custom alphabet keyed by command character, st cumulative steps, ic cumulative input consumed, cl input closed, x machine state with pc instruction index, tp tape pointer, t tape cells with trailing zeros trimmed, tl full tape length when trimmed, lc last command code), with null / false / 0 fields omitted. Neither sy nor cu means the default syntax. Null when status is invalid_request.")]
     BrainfuckStateJson? State,
     [property: JsonPropertyName("error")]
-    [property: Description("Error detail, or null when status is ok.")]
+    [property: Description("Error detail, or null when status is completed.")]
     string? Error);
 
 /// <summary>

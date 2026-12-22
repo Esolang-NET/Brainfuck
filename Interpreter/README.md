@@ -165,8 +165,8 @@ preset name, or a preset combined with
 
 | Status | `step` | `state` | Root bounded execution |
 | --- | --- | --- | --- |
-| `completed` / `paused` / `step_limit` / `output_limit` | 0 | — | 0 |
-| `ok` | — | 0 | — |
+| `completed` | 0 | 0 | 0 |
+| `paused` / `step_limit` / `output_limit` | 0 | — | 0 |
 | `waiting_input` | 3 | — | — (root reads EOF as NUL) |
 | `timeout` | 124 | — | 124 |
 | `invalid_request` / `runtime_error` / argument errors | 1 | 1 | 1 |

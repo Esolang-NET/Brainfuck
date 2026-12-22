@@ -706,7 +706,7 @@ public class BrainfuckMcpToolsTests
                 cancellationToken: cancellation.Token);
             var inspectStructured = inspectResult.StructuredContent
                 ?? throw new InvalidOperationException("structuredContent missing");
-            await Assert.That(inspectStructured.GetProperty("status").GetString()).IsEqualTo("ok");
+            await Assert.That(inspectStructured.GetProperty("status").GetString()).IsEqualTo("completed");
             var envelope = inspectStructured.GetProperty("state");
             await Assert.That(envelope.GetProperty("v").GetInt32()).IsEqualTo(1);
             await Assert.That(envelope.GetProperty("lg").GetInt32()).IsEqualTo(1);
