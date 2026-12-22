@@ -1,5 +1,11 @@
+// The legacy BrainfuckOptions form is the stored syntax
+// representation (state tokens carry it verbatim, including
+// disabled/duplicate command tokens that BrainfuckAlphabet
+// cannot express); FromAlphabet is the migration surface.
+#pragma warning disable CS0618
 using Esolang.Brainfuck.Parser;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
@@ -36,6 +42,10 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
     /// Initializes the processor from source code.
     /// </summary>
     /// <param name="source">The Brainfuck source.</param>
+    // Priority over the ReadOnlyMemory forms so a null or default
+    // literal keeps binding to the string constructors, as it did
+    // before the Memory forms existed.
+    [OverloadResolutionPriority(1)]
     public BrainfuckProcessor(string source) : this(source, new BrainfuckOptions()) { }
 
     /// <summary>
@@ -43,6 +53,7 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
     /// </summary>
     /// <param name="source">The Brainfuck source.</param>
     /// <param name="sourceOptions">The syntax options.</param>
+    [OverloadResolutionPriority(1)]
     public BrainfuckProcessor(string source, IBrainfuckOptions? sourceOptions)
         : this(SourceToSequences(source, sourceOptions)) { }
 
@@ -51,7 +62,34 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
     /// </summary>
     /// <param name="source">The Brainfuck source.</param>
     /// <param name="sourceOptions">The syntax options.</param>
+    [OverloadResolutionPriority(1)]
     public BrainfuckProcessor(string source, BrainfuckOptions sourceOptions)
+        : this(SourceToSequences(source, sourceOptions)) { }
+
+    /// <summary>
+    /// Initializes the processor from source code, matching the
+    /// <see cref="BrainfuckProcessor(string)"/> constructor for a
+    /// <see cref="ReadOnlyMemory{T}"/> slice. The source is parsed
+    /// into instruction sequences immediately and not retained.
+    /// </summary>
+    /// <param name="source">The Brainfuck source.</param>
+    public BrainfuckProcessor(ReadOnlyMemory<char> source)
+        : this(source, new BrainfuckOptions()) { }
+
+    /// <summary>
+    /// Initializes the processor from source code and syntax options.
+    /// </summary>
+    /// <param name="source">The Brainfuck source.</param>
+    /// <param name="sourceOptions">The syntax options; <see langword="null"/> uses the default Brainfuck syntax.</param>
+    public BrainfuckProcessor(ReadOnlyMemory<char> source, IBrainfuckOptions? sourceOptions)
+        : this(SourceToSequences(source, sourceOptions)) { }
+
+    /// <summary>
+    /// Initializes the processor from source code and syntax options.
+    /// </summary>
+    /// <param name="source">The Brainfuck source.</param>
+    /// <param name="sourceOptions">The syntax options.</param>
+    public BrainfuckProcessor(ReadOnlyMemory<char> source, BrainfuckOptions sourceOptions)
         : this(SourceToSequences(source, sourceOptions)) { }
     /// <summary>
     /// Creates a processor from source code written in an alphabet.
@@ -63,12 +101,30 @@ public sealed partial class BrainfuckProcessor(ReadOnlyMemory<BrainfuckSequence>
     /// <param name="source">The Brainfuck source.</param>
     /// <param name="alphabet">The alphabet the source is written in.</param>
     /// <exception cref="ArgumentNullException"><paramref name="alphabet"/> is null.</exception>
+    [OverloadResolutionPriority(1)]
     public static BrainfuckProcessor FromAlphabet(string source, BrainfuckAlphabet alphabet)
+        => FromAlphabet(source.AsMemory(), alphabet);
+
+    /// <summary>
+    /// Creates a processor from source code written in an
+    /// alphabet, from a <see cref="ReadOnlyMemory{T}"/> slice.
+    /// The source is parsed into instruction sequences
+    /// immediately and not retained, so no copy of the source
+    /// text is kept.
+    /// </summary>
+    /// <param name="source">The Brainfuck source.</param>
+    /// <param name="alphabet">The alphabet the source is written in.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="alphabet"/> is null.</exception>
+    public static BrainfuckProcessor FromAlphabet(ReadOnlyMemory<char> source, BrainfuckAlphabet alphabet)
         => new(BrainfuckSequenceEnumerable.FromAlphabet(source, alphabet).Select(v => v.Sequence).ToArray().AsMemory());
 
     static ReadOnlyMemory<BrainfuckSequence> SourceToSequences(string source, IBrainfuckOptions? sourceOptions)
         => new BrainfuckSequenceEnumerable(source, sourceOptions).Select(v => v.Sequence).ToArray().AsMemory();
     static ReadOnlyMemory<BrainfuckSequence> SourceToSequences(string source, BrainfuckOptions sourceOptions)
+        => new BrainfuckSequenceEnumerable(source, sourceOptions).Select(v => v.Sequence).ToArray().AsMemory();
+    static ReadOnlyMemory<BrainfuckSequence> SourceToSequences(ReadOnlyMemory<char> source, IBrainfuckOptions? sourceOptions)
+        => new BrainfuckSequenceEnumerable(source, sourceOptions).Select(v => v.Sequence).ToArray().AsMemory();
+    static ReadOnlyMemory<BrainfuckSequence> SourceToSequences(ReadOnlyMemory<char> source, BrainfuckOptions sourceOptions)
         => new BrainfuckSequenceEnumerable(source, sourceOptions).Select(v => v.Sequence).ToArray().AsMemory();
 
     /// <summary>

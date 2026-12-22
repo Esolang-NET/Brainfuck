@@ -48,7 +48,7 @@ public class StateTokenTests
         await Assert.That(resumed.RequestedSteps).IsEqualTo(10 + BrainfuckMcpTools.DefaultAdvanceSteps);
 
         var clamped = await BrainfuckMcpTools.StepAsync(
-            state: paused.StateToken, advanceSteps: long.MaxValue, timeoutMs: 200);
+            state: paused.StateToken, advanceSteps: long.MaxValue, timeoutMs: 1);
         await Assert.That(clamped.RequestedSteps).IsEqualTo(10 + BrainfuckMcpTools.MaxStepsCap);
     }
 
@@ -172,8 +172,10 @@ public class StateTokenTests
     [Test]
     public async Task StepAsync_TimeoutToken_Resumes()
     {
+        // timeoutMs: 1 deterministically times out (armed after
+        // parsing; see BrainfuckMcpToolsTests.RunAsync_InfiniteLoop_TimesOut).
         var timedOut = await BrainfuckMcpTools.StepAsync(
-            "+[]", steps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 200);
+            "+[]", steps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 1);
         await Assert.That(timedOut.Status).IsEqualTo("timeout");
         await Assert.That(timedOut.StateToken).IsNotNull();
 
@@ -564,7 +566,7 @@ public class StateTokenTests
     public async Task RunAsync_TimeoutToken_Resumes()
     {
         var timedOut = await BrainfuckMcpTools.RunAsync(
-            "+[]", maxSteps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 200);
+            "+[]", maxSteps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 1);
         await Assert.That(timedOut.Status).IsEqualTo("timeout");
         await Assert.That(timedOut.StateToken).IsNotNull();
 

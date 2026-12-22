@@ -95,6 +95,41 @@ public class BrainfuckProcessorTests
     }
 
     [Test]
+    public async Task BrainfuckProcessor_ReadOnlyMemorySource_RunsProgram(CancellationToken CancellationToken)
+    {
+        // Memory forms of the string constructors and of
+        // FromAlphabet: a slice of a larger buffer parses only
+        // the sliced program.
+        var buffer = "xx++.yy".AsMemory(2, 3);
+        var fromMemory = new BrainfuckProcessor(buffer);
+        await Assert.That(await fromMemory.RunAndOutputStringAsync(cancellationToken: CancellationToken))
+            .IsEqualTo("\u0002");
+
+        var withInterfaceOptions = new BrainfuckProcessor(buffer, (IBrainfuckOptions?)null);
+        await Assert.That(await withInterfaceOptions.RunAndOutputStringAsync(cancellationToken: CancellationToken))
+            .IsEqualTo("\u0002");
+
+        var withOptions = new BrainfuckProcessor("A.".AsMemory(), new BrainfuckOptions(IncrementCurrent: "A"));
+        await Assert.That(await withOptions.RunAndOutputStringAsync(cancellationToken: CancellationToken))
+            .IsEqualTo("\u0001");
+
+        var fromAlphabet = BrainfuckProcessor.FromAlphabet(
+            "xxOok. Ook. Ook! Ook.yy".AsMemory(2, 19), BrainfuckAlphabet.Ook);
+        await Assert.That(await fromAlphabet.RunAndOutputStringAsync(cancellationToken: CancellationToken))
+            .IsEqualTo("\u0001");
+        await Assert.That(() => BrainfuckProcessor.FromAlphabet("++.".AsMemory(), null!))
+            .Throws<ArgumentNullException>();
+
+        // Null literals keep binding to the string forms
+        // (overload resolution priority), not CS0121 against the
+        // Memory forms.
+        var fromNull = BrainfuckProcessor.FromAlphabet(null!, BrainfuckAlphabet.Standard);
+        await Assert.That(await fromNull.RunAndOutputStringAsync(cancellationToken: CancellationToken)).IsNull();
+        var nullWithOptions = new BrainfuckProcessor(null!, null);
+        await Assert.That(await nullWithOptions.RunAndOutputStringAsync(cancellationToken: CancellationToken)).IsNull();
+    }
+
+    [Test]
     public async Task BrainfuckRunnerTest()
     {
         var runner = new BrainfuckProcessor("]");

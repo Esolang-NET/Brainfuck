@@ -1,4 +1,9 @@
-﻿// Read-only JSON view of a Brainfuck state (token -> JSON), in the
+﻿// The legacy BrainfuckOptions form is the stored syntax
+// representation (state tokens carry it verbatim, including
+// disabled/duplicate command tokens that BrainfuckAlphabet
+// cannot express); FromAlphabet is the migration surface.
+#pragma warning disable CS0618
+// Read-only JSON view of a Brainfuck state (token -> JSON), in the
 // short-key envelope shared in shape with the other Esolang-NET
 // languages. Like the state token API it is net10.0 and later only.
 // The keys are one or two characters and null / false / 0 fields are

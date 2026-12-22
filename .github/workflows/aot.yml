@@ -136,6 +136,48 @@ jobs:
           python .github/scripts/build_mcpb.py --probe smoke-temp/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "$version"
           rm -rf smoke-temp
 
+      # The osx and any MCP packages were packed but never
+      # launched in PR CI (win-x64 is probed above, linux-x64
+      # through the .mcpb exercise below). Probe them the same
+      # way: initialize + tools/list over stdio. The osx-x64
+      # binary runs under Rosetta on the arm64 macos runner; the
+      # any package is framework-dependent, so it is launched
+      # through a wrapper that runs its dll with the SDK's
+      # dotnet host.
+      - name: Smoke test MCP executable (osx / any)
+        if: matrix.rid == 'osx-x64' || matrix.rid == 'osx-arm64' || matrix.rid == 'any'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rid="${{ matrix.rid }}"
+          version=$(dotnet msbuild Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -getProperty:Version)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read Version from the MCP project"
+            exit 1
+          fi
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-brainfuck-mcp."$rid".*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one dotnet-brainfuck-mcp.$rid.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
+            exit 1
+          fi
+          if [ "$rid" = "any" ]; then
+            python3 -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extractall('smoke-temp/pkg')" "${pkgs[0]}"
+            dlls=(smoke-temp/pkg/tools/*/any/dotnet-brainfuck-mcp.dll)
+            if [ "${#dlls[@]}" -ne 1 ]; then
+              echo "::error::Expected exactly one tools/*/any/dotnet-brainfuck-mcp.dll, found ${#dlls[@]}: ${dlls[*]:-none}"
+              exit 1
+            fi
+            printf '#!/bin/sh\nexec dotnet "%s" "$@"\n' "$PWD/${dlls[0]}" > smoke-temp/probe-any.sh
+            chmod +x smoke-temp/probe-any.sh
+            python3 .github/scripts/build_mcpb.py --probe smoke-temp/probe-any.sh --expect-version "$version"
+          else
+            python3 -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/' + sys.argv[2] + '/dotnet-brainfuck-mcp', 'smoke-temp')" "${pkgs[0]}" "$rid"
+            chmod +x "smoke-temp/tools/any/$rid/dotnet-brainfuck-mcp"
+            python3 .github/scripts/build_mcpb.py --probe "smoke-temp/tools/any/$rid/dotnet-brainfuck-mcp" --expect-version "$version"
+          fi
+          rm -rf smoke-temp
+
       # Exercise the release bundle-building path (manifest generation,
       # mcpb validate/pack, executable-bit fix, unpack smoke test) before
       # merge; only the linux-x64 executable is real here, the other RIDs

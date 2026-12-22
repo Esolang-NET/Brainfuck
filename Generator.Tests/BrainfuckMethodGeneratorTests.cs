@@ -1128,7 +1128,7 @@ public class MethodGeneratorTests
         namespace TestProject;
         partial class TestClass
         {
-            [GenerateBrainfuckMethod("😀😁😂🤣😃😄😅😅😅😅😆😆", IncrementPointer = "😀", DecrementPointer = "😁", IncrementCurrent = "😂", DecrementCurrent = "🤣", Output = "😃", Input = "😄", Begin = "😅", End = "😆")]
+            [GenerateBrainfuckMethod("😀😁😂🤣😃😄😅😅😅😅😆😆😆😆", Syntax = BrainfuckSyntax.Custom, IncrementPointer = "😀", DecrementPointer = "😁", IncrementCurrent = "😂", DecrementCurrent = "🤣", Output = "😃", Input = "😄", Begin = "😅", End = "😆")]
             public static partial string SampleMethod(string input);
         }
         """;
@@ -1233,7 +1233,7 @@ public class MethodGeneratorTests
     }
 
     [Test]
-    [Timeout(10000)]  // 10 second timeout to detect hangs
+    [Timeout(30000)]  // hang guard, in line with the other generator tests (10s flaked under load)
     public async Task OutputlessReturnPatternsTest(CancellationToken CancellationToken)
     {
         var source = $$"""

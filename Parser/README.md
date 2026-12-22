@@ -2,6 +2,11 @@
 
 Brainfuck source parser.
 
+> **Note:** This README describes 4.1.2. The deprecation of
+> `BrainfuckOptions` / `IBrainfuckOptions` / `BrainfuckOptionsDefault`
+> and the `ReadOnlyMemory<char>` `FromAlphabet` form were added after
+> 4.1.2 and are not yet released.
+
 ## Install
 
 ```bash
@@ -62,7 +67,7 @@ var fromSyntax = BrainfuckAlphabet.FromSyntax(Esolang.Brainfuck.Parser.Brainfuck
 var sequences = BrainfuckSequenceEnumerable.FromAlphabet("Ook. Ook. Ook! Ook.", ook);
 ```
 
-Custom tokens must be non-empty and pairwise distinct (prefix tokens are allowed and resolved by longest match). This differs from the legacy `BrainfuckOptions` form, which remains available unchanged: there, an empty string disables a command and duplicates keep the parser's deterministic resolution, so options that disable a command have no alphabet form. Convert between the forms with `BrainfuckAlphabet.ToOptions()` and `BrainfuckAlphabet.FromOptions(...)` (the latter throws for disabled or duplicate commands). `BrainfuckProcessor.FromAlphabet(source, BrainfuckAlphabet.Ook)` runs a program written in an alphabet (a factory, not a constructor overload, so existing `new BrainfuckProcessor(source, null)` calls stay unambiguous). Note that the generator emits its own internal `Esolang.Brainfuck.BrainfuckSyntax` for attribute use; when both `Esolang.Brainfuck` and `Esolang.Brainfuck.Parser` are imported, the unqualified name `BrainfuckSyntax` is ambiguous, so qualify it as in the example above.
+Custom tokens must be non-empty and pairwise distinct (prefix tokens are allowed and resolved by longest match). This differs from the legacy `BrainfuckOptions` form, which is deprecated (`[Obsolete]` warning, together with `IBrainfuckOptions` and `BrainfuckOptionsDefault`) but keeps its semantics unchanged: there, an empty string disables a command and duplicates keep the parser's deterministic resolution, so options that disable a command (or duplicate a token) have no alphabet form and no migration target yet. Convert between the forms with `BrainfuckAlphabet.ToOptions()` and `BrainfuckAlphabet.FromOptions(...)` (the latter throws for disabled or duplicate commands). `BrainfuckProcessor.FromAlphabet(source, BrainfuckAlphabet.Ook)` runs a program written in an alphabet (a factory, not a constructor overload, so existing `new BrainfuckProcessor(source, null)` calls stay unambiguous). Both `FromAlphabet` factories also accept a `ReadOnlyMemory<char>` source slice (the parser keeps the slice as-is; the processor parses it immediately and retains no source text), and `BrainfuckProcessor` has `ReadOnlyMemory<char>` source constructors matching its `string` ones. Note that the generator emits its own internal `Esolang.Brainfuck.BrainfuckSyntax` for attribute use; when both `Esolang.Brainfuck` and `Esolang.Brainfuck.Parser` are imported, the unqualified name `BrainfuckSyntax` is ambiguous, so qualify it as in the example above.
 
 ## Behavior Notes
 

@@ -265,7 +265,7 @@ public static partial class BrainfuckProbe
     public static partial Task<string> RunEchoWithLogger(string input, ILogger logger, CancellationToken cancellationToken = default);
 
     // Custom command tokens.
-    [GenerateBrainfuckMethod("😄😃", Output = "😃", Input = "😄")]
+    [GenerateBrainfuckMethod("😄😃", Syntax = BrainfuckSyntax.Custom, IncrementPointer = ">", DecrementPointer = "<", IncrementCurrent = "+", DecrementCurrent = "-", Output = "😃", Input = "😄", Begin = "[", End = "]")]
     public static partial string RunCustomTokens(string input);
 }
 

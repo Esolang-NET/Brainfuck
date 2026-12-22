@@ -3,6 +3,15 @@
 /// <summary>
 /// brainfuck options default values.
 /// </summary>
+/// <remarks>
+/// Deprecated in favour of <c>BrainfuckAlphabet.Standard</c>
+/// (<c>Esolang.Brainfuck.Parser</c>), whose properties carry the
+/// same standard tokens. Those are runtime properties, not
+/// constants, so a use in a constant context (an attribute
+/// argument or a <c>const</c> declaration) has no direct
+/// replacement and keeps this form for now.
+/// </remarks>
+[Obsolete("Use BrainfuckAlphabet.Standard (Esolang.Brainfuck.Parser) instead, whose properties carry the same standard tokens. A syntax that disables a command (an empty token) or duplicates a token has no BrainfuckAlphabet equivalent and keeps working only through the legacy BrainfuckOptions form.")]
 public static class BrainfuckOptionsDefault
 {
     /// <summary>Increment the data pointer by one (to point to the next cell to the right).</summary>

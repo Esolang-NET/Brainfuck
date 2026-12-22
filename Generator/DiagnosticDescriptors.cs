@@ -184,4 +184,26 @@ public static class DiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
+
+    /// <summary>
+    /// BF0017: Legacy token-field form.
+    /// </summary>
+    public static readonly DiagnosticDescriptor LegacyTokenFields = new(
+        id: "BF0017",
+        title: "Legacy token-field form",
+        messageFormat: "The method '{0}' specifies token fields without Syntax, the legacy alphabet form; specify Syntax = BrainfuckSyntax.Custom together with all eight token fields (or a predefined Syntax) instead. A legacy form that relies on omitted fields taking the standard token, an empty field disabling a command, or duplicate tokens has no alphabet equivalent.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BF0018: Unbalanced brackets.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UnbalancedBrackets = new(
+        id: "BF0018",
+        title: "Unbalanced brackets",
+        messageFormat: "The Brainfuck source for method '{0}' has unbalanced brackets ({1} unmatched Begin, {2} unmatched End); an unmatched bracket is generated as a no-op, so the loop it was meant to form does not exist",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

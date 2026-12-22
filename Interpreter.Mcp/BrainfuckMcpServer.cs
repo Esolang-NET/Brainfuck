@@ -1,4 +1,8 @@
-﻿using Esolang.Brainfuck.Interpreter.Step;
+﻿// Alphabets are converted to the legacy BrainfuckOptions form
+// for the shared step engine, whose stored syntax it is; the
+// MCP surface itself takes syntax/alphabet arguments.
+#pragma warning disable CS0618
+using Esolang.Brainfuck.Interpreter.Step;
 using Esolang.Brainfuck.Parser;
 using Esolang.Brainfuck.Processor;
 using ModelContextProtocol.Protocol;

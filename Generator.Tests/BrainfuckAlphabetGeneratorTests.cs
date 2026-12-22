@@ -68,7 +68,10 @@ public class BrainfuckAlphabetGeneratorTests
     {
         cancellationToken.ThrowIfCancellationRequested();
         var compilation = RunGenerator(source, out var diagnostics);
-        await Assert.That(diagnostics.Where(static d => d.Severity > DiagnosticSeverity.Hidden)).IsEmpty();
+        // BF0017 (legacy token-field form) is expected for the
+        // legacy tests below and asserted directly in the BF0017
+        // tests; every other diagnostic above Hidden fails here.
+        await Assert.That(diagnostics.Where(static d => d.Severity > DiagnosticSeverity.Hidden && d.Id != "BF0017")).IsEmpty();
         using var stream = new MemoryStream();
         var emitResult = compilation.Emit(stream);
         await Assert.That(emitResult.Success).IsTrue();
@@ -417,4 +420,95 @@ public class BrainfuckAlphabetGeneratorTests
     // form; defaults must say Syntax = BrainfuckSyntax.Custom.
     public async Task DefaultsTokensWithoutSyntax_IsInvalid(CancellationToken cancellationToken)
         => await AssertDiagnostic(Wrap("", classAttribute: "[BrainfuckDefaults(IncrementCurrent = \"c\")]"), "BF0013", cancellationToken);
+
+    [Test]
+    [Timeout(30000)]
+    public async Task LegacyTokenFields_ReportBF0017WarningAndStillGenerate(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var compilation = RunGenerator(Wrap(", IncrementCurrent = \"A\"", source: "A."), out var diagnostics);
+        var warning = diagnostics.Single(static d => d.Id == "BF0017");
+        await Assert.That(warning.Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(warning.GetMessage()).Contains("Syntax = BrainfuckSyntax.Custom");
+        await Assert.That(warning.GetMessage()).Contains("no alphabet equivalent");
+        // Generation continues: the compilation has no errors.
+        await Assert.That(compilation.GetDiagnostics(cancellationToken)
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(30000)]
+    public async Task AlphabetForms_DoNotReportBF0017(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // Syntax = Custom requires the same eight token fields;
+        // that regular use must not warn. Predefined Syntax,
+        // BrainfuckDefaults, and no specification must not either.
+        string[] sources =
+        [
+            Wrap(", Syntax = BrainfuckSyntax.Custom, IncrementPointer = \"a\", DecrementPointer = \"b\", IncrementCurrent = \"c\", DecrementCurrent = \"d\", Output = \"e\", Input = \"f\", Begin = \"g\", End = \"h\"", source: "ce"),
+            Wrap(", Syntax = BrainfuckSyntax.Standard"),
+            Wrap("", classAttribute: "[BrainfuckDefaults(Syntax = BrainfuckSyntax.Custom, IncrementPointer = \"a\", DecrementPointer = \"b\", IncrementCurrent = \"c\", DecrementCurrent = \"d\", Output = \"e\", Input = \"f\", Begin = \"g\", End = \"h\")]"),
+            Wrap(""),
+        ];
+        foreach (var source in sources)
+        {
+            RunGenerator(source, out var diagnostics);
+            await Assert.That(diagnostics.Any(static d => d.Id == "BF0017")).IsFalse();
+        }
+    }
+
+    [Test]
+    [Timeout(30000)]
+    public async Task UnbalancedBrackets_ReportBF0018Warning(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // Unmatched Begin only, unmatched End only, and both.
+        (string Source, string Counts)[] cases =
+        [
+            ("[+.", "1 unmatched Begin, 0 unmatched End"),
+            ("+.]", "0 unmatched Begin, 1 unmatched End"),
+            ("][[+.", "2 unmatched Begin, 1 unmatched End"),
+        ];
+        foreach (var (source, counts) in cases)
+        {
+            var compilation = RunGenerator(Wrap("", source: source), out var diagnostics);
+            var warning = diagnostics.Single(static d => d.Id == "BF0018");
+            await Assert.That(warning.Severity).IsEqualTo(DiagnosticSeverity.Warning);
+            await Assert.That(warning.GetMessage()).Contains(counts);
+            await Assert.That(compilation.GetDiagnostics(cancellationToken)
+                .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        }
+    }
+
+    [Test]
+    [Timeout(30000)]
+    public async Task BalancedOrDisabledBrackets_DoNotReportBF0018(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string[] sources =
+        [
+            // Balanced, including nesting.
+            Wrap("", source: "++[>++[>+<-]<-]>."),
+            // Begin disabled (legacy form): brackets are comments,
+            // so the End in the source is a deliberate no-op.
+            Wrap(", Begin = \"\"", source: "[+.]"),
+            // End disabled (legacy form), likewise.
+            Wrap(", End = \"\"", source: "[+.]"),
+            // Begin and End share a token: pairing is impossible
+            // by construction (the token resolves as Begin).
+            Wrap(", Begin = \"#\", End = \"#\"", source: "#+."),
+            // Begin duplicated by another command token: the
+            // bracket token is shadowed, so the End in the source
+            // parses unmatched but pairing was impossible.
+            Wrap(", Begin = \"+\"", source: "+.]"),
+            // End duplicated likewise: the Begin parses unmatched.
+            Wrap(", End = \"+\"", source: "[+."),
+        ];
+        foreach (var source in sources)
+        {
+            RunGenerator(source, out var diagnostics);
+            await Assert.That(diagnostics.Any(static d => d.Id == "BF0018")).IsFalse();
+        }
+    }
 }
