@@ -202,8 +202,8 @@ def check_probe(exe, initialize, tools_list, expect_version=None):
             f"expected {expect_version!r} (from the release tag)"
         )
     tool_names = [tool.get("name") for tool in tools_list.get("tools", [])]
-    if tool_names != ["brainfuck_run", "brainfuck_step"]:
-        fail(f"{exe}: tools/list returned {tool_names}, expected brainfuck_run/brainfuck_step")
+    if tool_names != ["brainfuck_run", "brainfuck_step", "brainfuck_state"]:
+        fail(f"{exe}: tools/list returned {tool_names}, expected brainfuck_run/brainfuck_step/brainfuck_state")
     return server_info
 
 
