@@ -83,6 +83,32 @@ jobs:
           dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true ${extra[@]+"${extra[@]}"}
           dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true ${extra[@]+"${extra[@]}"}
 
+      # The .mcpb bundles are packed in the publish job on Linux, where the
+      # Windows executable cannot run; probe it here instead so a broken
+      # win-x64 MCP binary (which the bundle's static responses are copied
+      # from the linux-x64 build for) fails before anything is staged.
+      - name: Smoke test Windows MCP executable
+        if: matrix.rid == 'win-x64'
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [[ ! "$tag" =~ ^v[0-9][^/[:space:]]*$ ]]; then
+            echo "::error::Release tag must look like v<version>, got: $tag"
+            exit 1
+          fi
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-brainfuck-mcp.win-x64.*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one dotnet-brainfuck-mcp.win-x64.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
+            exit 1
+          fi
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-brainfuck-mcp.exe', 'smoke-temp')" "${pkgs[0]}"
+          python .github/scripts/build_mcpb.py --probe smoke-temp/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "${tag#v}"
+          rm -rf smoke-temp
+
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
         with:
@@ -177,6 +203,55 @@ jobs:
           done
           ls -l artifacts/executables
 
+      # .mcpb (MCP Bundle) packages wrapping the MCP executable of each
+      # RID, for bundle-capable MCP clients without a .NET SDK. Built
+      # here, after extraction and before attestation/staging, so a
+      # malformed bundle fails the release before anything is pushed.
+      # mcpb.cli runs inside this privileged job, so it is pinned by
+      # version and SHA-256: the .nupkg is downloaded from nuget.org,
+      # digest-checked, and installed from that local file only (the
+      # explicit --source also keeps the GitHub Packages source added
+      # above from shadowing it). The --version check then pins the
+      # exact build, source commit included. mcpb.cli targets net8.0
+      # while this job installs .NET 10/11, hence
+      # DOTNET_ROLL_FORWARD=LatestMajor (also set inside build_mcpb.py
+      # for its own mcpb invocations). Keep the pin in sync with aot.yml.
+      - name: Install mcpb CLI
+        env:
+          MCPB_CLI_VERSION: '0.3.5'
+          MCPB_CLI_SHA256: '5a62d83e8f87582024871d413de020ced8603a1c15f185f831b6b448629e975f'
+          MCPB_CLI_VERSION_STRING: '0.3.5+b69dcabc062903e1e883aac77ab6295e245263c8'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/mcpb-tools-source
+          curl --fail --proto '=https' --retry 3 -sSLo "artifacts/mcpb-tools-source/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" \
+            "https://api.nuget.org/v3-flatcontainer/mcpb.cli/${MCPB_CLI_VERSION}/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
+          echo "${MCPB_CLI_SHA256}  artifacts/mcpb-tools-source/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" | sha256sum --check -
+          dotnet tool install mcpb.cli --version "$MCPB_CLI_VERSION" \
+            --tool-path artifacts/mcpb-tools \
+            --source "$PWD/artifacts/mcpb-tools-source"
+          version=$(DOTNET_ROLL_FORWARD=LatestMajor artifacts/mcpb-tools/mcpb --version)
+          echo "mcpb.cli version: $version"
+          if [ "$version" != "$MCPB_CLI_VERSION_STRING" ]; then
+            echo "::error::Expected mcpb.cli $MCPB_CLI_VERSION_STRING, got: $version"
+            exit 1
+          fi
+
+      - name: Build .mcpb bundles
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/build_mcpb.py \
+            --tag "$RELEASE_TAG" \
+            --executables-dir artifacts/executables \
+            --output-dir artifacts/mcpb \
+            --staging-dir artifacts/mcpb-staging \
+            --mcpb-cli artifacts/mcpb-tools/mcpb
+          ls -l artifacts/mcpb
+
       - name: Restore
         run: dotnet restore
 
@@ -268,6 +343,7 @@ jobs:
             artifacts/nuget/*.nupkg
             artifacts/nuget/*.snupkg
             artifacts/executables/*
+            artifacts/mcpb/*.mcpb
 
       - name: NuGet login
         id: nuget-login
@@ -359,8 +435,14 @@ jobs:
             exit 1
           fi
 
-          # Order: standalone executables → native RID and pointer packages → library packages → any/portable package
-          upload_files=("${exec_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
+          mcpb_assets=(artifacts/mcpb/*.mcpb)
+          if [ "${#mcpb_assets[@]}" -ne 4 ]; then
+            echo "::error::Expected 4 .mcpb bundles, found ${#mcpb_assets[@]}: ${mcpb_assets[*]:-none}"
+            exit 1
+          fi
+
+          # Order: standalone executables → .mcpb bundles → native RID and pointer packages → library packages → any/portable package
+          upload_files=("${exec_assets[@]}" "${mcpb_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
 
           prerelease_flag=""
           if [[ "$tag" == *-* ]]; then

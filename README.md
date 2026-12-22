@@ -102,6 +102,15 @@ dotnet tool install -g dotnet-brainfuck
 dotnet tool install -g dotnet-brainfuck-mcp
 ```
 
+The MCP server is also distributed as per-platform MCP Bundles (.mcpb)
+attached to each [GitHub Release](https://github.com/Esolang-NET/Brainfuck/releases)
+(`dotnet-brainfuck-mcp-<tag>-<rid>.mcpb` for `win-x64`, `linux-x64`,
+`osx-x64`, and `osx-arm64`) and registered in the official MCP Registry
+alongside the NuGet package, for bundle-capable MCP clients without a
+.NET SDK. See the [MCP README](./Interpreter.Mcp/README.md). On
+platforms or architectures without a bundle, `dnx dotnet-brainfuck-mcp`
+selects the matching build automatically.
+
 ## Choose Package
 
 | Want to do | Package |
