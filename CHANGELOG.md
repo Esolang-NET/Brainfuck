@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-23
+
 ### Added
 
 - `Esolang.Brainfuck.Generator`: a `string?` input parameter is now accepted, matching the Piet generator's language-side normalization until the shared binder accepts it. Passing `null` reads as empty input (the generated body uses the parenthesized `input ?? string.Empty` form, so no nullable warning leaks into the consumer's build); an oblivious `string` parameter (no `#nullable`) is treated the same way. Duplicates report like other duplicate inputs: `string` + `string?` and `string?` + `string?` are BF0004, and a `string?` next to a `TextReader`/`PipeReader` input is BF0005.
@@ -25,8 +27,9 @@ The format is based on Keep a Changelog.
 
 ### Changed
 
+- Version set to `4.2.0`, aligned with the shared Abstractions 4.2.0 release. Updated `Esolang.Generator.Abstractions`, `Esolang.Interpreter.Abstractions`, and `Esolang.Processor.Abstractions` dependencies to `4.2.0`.
 - `dotnet-brainfuck` / `dotnet-brainfuck-mcp` (shared step engine): `--timeout-ms` / `timeoutMs` now bounds execution only; the timeout is armed after the source is parsed instead of before, so a timeout can no longer fire during parsing and report a default machine state with a token for a program that never started. Host cancellation still applies to parsing. The timeout tests use `timeoutMs: 1` (and an unreachable step budget on the CLI), which is deterministic under the new arming instead of racing the step cap at 200 ms.
-- Documentation: README version notes are unified — each README states it describes 4.1.2 and lists the features that were added after 4.1.2 and are not yet released (the Generator and Parser READMEs gained the note). The Generator and Parser READMEs no longer describe the legacy form as not obsolete.
+- Documentation: README version notes are unified — each README states it describes 4.2.0 and lists the features that are new in 4.2.0 (the Generator and Parser READMEs gained the note). The Generator and Parser READMEs no longer describe the legacy form as not obsolete.
 - CI: the `dotnet.yml` Pack step is followed by a `.snupkg` existence assertion (Parser, Processor, and the two portable tool packages; the Generator and pointer packages have symbols disabled by design), and `aot.yml` now probes the osx-x64, osx-arm64, and `any` MCP packages with initialize/tools-list next to the existing win-x64 smoke (osx-x64 under Rosetta on the arm64 runner; `any` through a wrapper running its dll with the SDK's dotnet host), so every packed MCP shape is launched in PR CI.
 
 ## [4.1.2] - 2026-12-22
@@ -319,7 +322,8 @@ This is the stable 4.0.0 release, consolidating the changes developed during the
 - Parser: README output text typo corrections.
 - Processor: README sample updated to use `BrainfuckProcessor`.
 
-[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.2...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Brainfuck/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.2...v4.2.0
 [4.1.2]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.1...v4.1.2
 [4.1.1]: https://github.com/Esolang-NET/Brainfuck/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Brainfuck/compare/v4.0.1...v4.1.0

@@ -2,10 +2,9 @@
 
 Brainfuck source generator for .NET.
 
-> **Note:** This README describes 4.1.2. The `string?` input parameter,
+> **Note:** This README describes 4.2.0. The `string?` input parameter,
 > external `.bf` source (`SourcePath`, BF0015/BF0016), and the
-> BF0017/BF0018 warnings were added after 4.1.2 and are not yet
-> released.
+> BF0017/BF0018 warnings are new in 4.2.0.
 
 ## Install
 

@@ -2,11 +2,10 @@
 
 Model Context Protocol (MCP) server for Brainfuck programs, served over stdio.
 
-> **Note:** This README describes 4.1.2. The `brainfuck_step` tool and the
+> **Note:** This README describes 4.2.0. The `brainfuck_step` tool and the
 > state-token features below are new in 4.0.0 and are not available in 3.2.2.
 > Custom syntax (`syntax`/`alphabet` arguments) and the `brainfuck_state`
-> tool (state-to-JSON inspection) were added after 4.1.2 and are not
-> yet released.
+> tool (state-to-JSON inspection) are new in 4.2.0.
 
 <!-- mcp-name: io.github.Esolang-NET/brainfuck-mcp -->
 
