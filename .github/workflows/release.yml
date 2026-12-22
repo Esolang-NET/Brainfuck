@@ -83,6 +83,31 @@ jobs:
           dotnet pack Interpreter/Esolang.Brainfuck.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true ${extra[@]+"${extra[@]}"}
           dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true ${extra[@]+"${extra[@]}"}
 
+      # The .mcpb bundles are packed in the publish job on Linux, where the
+      # Windows executable cannot run; probe it here instead so a broken
+      # win-x64 MCP binary (which the bundle's static responses are copied
+      # from the linux-x64 build for) fails before anything is staged.
+      - name: Smoke test Windows MCP executable
+        if: matrix.rid == 'win-x64'
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [[ ! "$tag" =~ ^v[0-9][^/[:space:]]*$ ]]; then
+            echo "::error::Release tag must look like v<version>, got: $tag"
+            exit 1
+          fi
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-brainfuck-mcp.win-x64.*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one dotnet-brainfuck-mcp.win-x64.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
+            exit 1
+          fi
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-brainfuck-mcp.exe', 'artifacts/smoke')" "${pkgs[0]}"
+          python .github/scripts/build_mcpb.py --probe artifacts/smoke/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "${tag#v}"
+
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
         with:
@@ -177,6 +202,49 @@ jobs:
           done
           ls -l artifacts/executables
 
+      # .mcpb (MCP Bundle) packages wrapping the MCP executable of each
+      # RID, for bundle-capable MCP clients without a .NET SDK. Built
+      # here, after extraction and before attestation/staging, so a
+      # malformed bundle fails the release before anything is pushed.
+      # mcpb.cli is pinned deliberately and installed from nuget.org only
+      # (the explicit --source keeps the GitHub Packages source added
+      # above from shadowing it); the version check also pins the source
+      # commit the tool reports. It targets net8.0 while this job
+      # installs .NET 10/11, hence DOTNET_ROLL_FORWARD=LatestMajor (also
+      # set inside build_mcpb.py for its own mcpb invocations).
+      - name: Install mcpb CLI
+        env:
+          MCPB_CLI_VERSION: '0.3.5'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet tool install mcpb.cli --version "$MCPB_CLI_VERSION" \
+            --tool-path artifacts/mcpb-tools \
+            --source https://api.nuget.org/v3/index.json
+          version=$(DOTNET_ROLL_FORWARD=LatestMajor artifacts/mcpb-tools/mcpb --version)
+          echo "mcpb.cli version: $version"
+          case "$version" in
+            "$MCPB_CLI_VERSION"+*) ;;
+            *)
+              echo "::error::Expected mcpb.cli $MCPB_CLI_VERSION, got: $version"
+              exit 1
+              ;;
+          esac
+
+      - name: Build .mcpb bundles
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/build_mcpb.py \
+            --tag "$RELEASE_TAG" \
+            --executables-dir artifacts/executables \
+            --output-dir artifacts/mcpb \
+            --staging-dir artifacts/mcpb-staging \
+            --mcpb-cli artifacts/mcpb-tools/mcpb
+          ls -l artifacts/mcpb
+
       - name: Restore
         run: dotnet restore
 
@@ -268,6 +336,7 @@ jobs:
             artifacts/nuget/*.nupkg
             artifacts/nuget/*.snupkg
             artifacts/executables/*
+            artifacts/mcpb/*.mcpb
 
       - name: NuGet login
         id: nuget-login
@@ -359,8 +428,14 @@ jobs:
             exit 1
           fi
 
-          # Order: standalone executables → native RID and pointer packages → library packages → any/portable package
-          upload_files=("${exec_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
+          mcpb_assets=(artifacts/mcpb/*.mcpb)
+          if [ "${#mcpb_assets[@]}" -ne 4 ]; then
+            echo "::error::Expected 4 .mcpb bundles, found ${#mcpb_assets[@]}: ${mcpb_assets[*]:-none}"
+            exit 1
+          fi
+
+          # Order: standalone executables → .mcpb bundles → native RID and pointer packages → library packages → any/portable package
+          upload_files=("${exec_assets[@]}" "${mcpb_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
 
           prerelease_flag=""
           if [[ "$tag" == *-* ]]; then

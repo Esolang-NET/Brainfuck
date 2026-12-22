@@ -19,6 +19,16 @@ Or run it without installing, via `dnx`:
 dnx dotnet-brainfuck-mcp --yes
 ```
 
+MCP clients that support MCP Bundles (.mcpb) can instead install the
+per-platform bundle attached to each
+[GitHub Release](https://github.com/Esolang-NET/Brainfuck/releases)
+(`dotnet-brainfuck-mcp-<tag>-<rid>.mcpb` for `win-x64`, `linux-x64`,
+`osx-x64`, and `osx-arm64`); the bundle contains the native executable
+and needs no .NET SDK. The bundles are also registered in the official
+MCP Registry alongside the NuGet package. On platforms or architectures
+without a bundle, use `dnx dotnet-brainfuck-mcp` above, which selects
+the matching build automatically.
+
 ## Usage
 
 The executable is an MCP server: it speaks JSON-RPC on stdin/stdout and takes no

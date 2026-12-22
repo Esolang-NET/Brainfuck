@@ -41,7 +41,7 @@ jobs:
           matched=false
           while IFS= read -r file; do
             case "$file" in
-              Interpreter/*|Interpreter.Mcp/*|Interpreter.Step/*|Processor/*|Parser/*|Shared/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
+              Interpreter/*|Interpreter.Mcp/*|Interpreter.Step/*|Processor/*|Parser/*|Shared/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml|.github/scripts/build_mcpb.py)
                 echo "Matched: $file"
                 matched=true
                 break
@@ -112,6 +112,28 @@ jobs:
           fi
           dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/ ${extra[@]+"${extra[@]}"}
           dotnet pack Interpreter.Mcp/Esolang.Brainfuck.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ ${extra[@]+"${extra[@]}"}
+
+      # The release .mcpb bundles are packed on Linux, where the Windows
+      # executable cannot run; probe the win-x64 MCP binary here (same
+      # check as the release workflow) so it is exercised before merge.
+      - name: Smoke test Windows MCP executable
+        if: matrix.rid == 'win-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' Directory.Build.props)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read VersionPrefix from Directory.Build.props"
+            exit 1
+          fi
+          shopt -s nullglob
+          pkgs=(artifacts/dotnet-brainfuck-mcp.win-x64.*.nupkg)
+          if [ "${#pkgs[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one dotnet-brainfuck-mcp.win-x64.*.nupkg, found ${#pkgs[@]}: ${pkgs[*]:-none}"
+            exit 1
+          fi
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extract('tools/any/win-x64/dotnet-brainfuck-mcp.exe', 'artifacts/smoke')" "${pkgs[0]}"
+          python .github/scripts/build_mcpb.py --probe artifacts/smoke/tools/any/win-x64/dotnet-brainfuck-mcp.exe --expect-version "$version"
 
       - name: Upload Artifact (CI)
         uses: actions/upload-artifact@v7

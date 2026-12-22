@@ -9,6 +9,14 @@
 # path that can publish under the io.github.Esolang-NET/* organization
 # namespace. The interactive `mcp-publisher login github` device flow
 # cannot grant an organization namespace.
+#
+# The submitted server.json is generated at run time: the repository copy
+# stays NuGet-only, and this workflow appends one `registryType: "mcpb"`
+# package per RID pointing at the .mcpb asset of the GitHub Release for
+# the same version, with the asset's SHA-256 computed from the downloaded
+# bytes. That keeps hashes out of the repository, where they would go
+# stale, and fails clearly if the release or an asset is missing (run the
+# release workflow first).
 name: Publish to MCP Registry
 
 on:
@@ -30,6 +38,7 @@ jobs:
       # this binary runs with an OIDC token in scope.
       MCP_PUBLISHER_VERSION: v1.8.27
       SERVER_JSON: Interpreter.Mcp/.mcp/server.json
+      SUBMISSION_JSON: server.publish.json
     steps:
       - uses: actions/checkout@v6
 
@@ -57,6 +66,54 @@ jobs:
           echo "Approve the staged packages first, then re-run this workflow." >&2
           exit 1
 
+      - name: Inject .mcpb packages into the submission server.json
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.version' "$SERVER_JSON")
+          tag="v${version}"
+          entries='[]'
+          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+            asset="dotnet-brainfuck-mcp-${tag}-${rid}.mcpb"
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${asset}"
+            echo "Downloading $url"
+            if ! curl --fail -sSLo "$asset" "$url"; then
+              echo "::error::Could not download ${asset} from the ${tag} GitHub Release. Run the release workflow for ${tag} first; the .mcpb assets must exist before publishing to the MCP Registry." >&2
+              exit 1
+            fi
+            sha256=$(sha256sum "$asset" | cut -d' ' -f1)
+            if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::SHA-256 of ${asset} is not 64 lowercase hex digits: $sha256" >&2
+              exit 1
+            fi
+            echo "${asset}: sha256=${sha256}"
+            entries=$(jq \
+              --arg identifier "$url" \
+              --arg fileSha256 "$sha256" \
+              --arg version "$version" \
+              '. + [{
+                registryType: "mcpb",
+                identifier: $identifier,
+                fileSha256: $fileSha256,
+                version: $version,
+                transport: { type: "stdio" }
+              }]' <<<"$entries")
+            rm "$asset"
+          done
+          jq --argjson mcpb "$entries" '.packages += $mcpb' "$SERVER_JSON" > "$SUBMISSION_JSON"
+          # The repository server.json must stay NuGet-only; the submission
+          # copy carries exactly the NuGet package plus the four bundles.
+          jq -e '
+            (.packages | length) == 5
+            and ([.packages[] | select(.registryType == "nuget")] | length) == 1
+            and ([.packages[] | select(.registryType == "mcpb")] | length) == 4
+            and (all(.packages[] | select(.registryType == "mcpb");
+                     (.identifier | startswith("https://github.com/"))
+                     and (.fileSha256 | test("^[0-9a-f]{64}$"))
+                     and (.version == $version)
+                     and (.transport.type == "stdio")))
+          ' --arg version "$version" "$SUBMISSION_JSON" > /dev/null
+          cat "$SUBMISSION_JSON"
+
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
@@ -75,10 +132,10 @@ jobs:
           tar xzf "$archive" mcp-publisher
 
       - name: Validate server.json
-        run: ./mcp-publisher validate "$SERVER_JSON"
+        run: ./mcp-publisher validate "$SUBMISSION_JSON"
 
       - name: Authenticate to MCP Registry (GitHub OIDC)
         run: ./mcp-publisher login github-oidc
 
       - name: Publish server to MCP Registry
-        run: ./mcp-publisher publish "$SERVER_JSON"
+        run: ./mcp-publisher publish "$SUBMISSION_JSON"
