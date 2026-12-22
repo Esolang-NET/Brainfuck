@@ -40,7 +40,7 @@ For detailed Generator signatures and patterns, see:
 
 | Attribute Argument | `partial` Method Parameters | `partial` Method Return Types |
 | :--- | :--- | :--- |
-| `string` (Source) | Input: `string`, `TextReader`, `PipeReader`; Output: `TextWriter`, `PipeWriter`; Other: `CancellationToken`, `ILogger` / `ILogger<T>` | `void`, `int`, `string`, `string?`, `Task`, `Task<int>`, `Task<string>`, `Task<string?>`, `ValueTask`, `ValueTask<int>`, `ValueTask<string>`, `ValueTask<string?>`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
+| `string` (inline source) or `SourcePath` (`.bf` file, `BrainfuckProgram` item) | Input: `string` / `string?`, `TextReader`, `PipeReader`; Output: `TextWriter`, `PipeWriter`; Other: `CancellationToken`, `ILogger` / `ILogger<T>` | `void`, `int`, `string`, `string?`, `Task`, `Task<int>`, `Task<string>`, `Task<string?>`, `ValueTask`, `ValueTask<int>`, `ValueTask<string>`, `ValueTask<string?>`, `IEnumerable<byte>`, `IAsyncEnumerable<byte>` |
 
 For runnable examples, see:
 

@@ -10,12 +10,12 @@ public static class DiagnosticDescriptors
     const string Category = "Brainfuck";
 
     /// <summary>
-    /// BF0001: Invalid value parameter.
+    /// BF0001: Invalid source parameter.
     /// </summary>
     public static readonly DiagnosticDescriptor InvalidValueParameter = new(
         id: "BF0001",
-        title: "Invalid value parameter",
-        messageFormat: "The value parameter of the attribute on the method '{0}' must not be null",
+        title: "Invalid source parameter",
+        messageFormat: "The method '{0}' must specify exactly one Brainfuck source: a non-empty inline source argument or a SourcePath; neither may be null, and SourcePath may not be blank",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -161,5 +161,27 @@ public static class DiagnosticDescriptors
         messageFormat: "The specification for method '{0}' is conflicting: {1}",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BF0015: Source file not found.
+    /// </summary>
+    public static readonly DiagnosticDescriptor SourceFileNotFound = new(
+        id: "BF0015",
+        title: "Source file not found",
+        messageFormat: "The Brainfuck source file '{0}' could not be found in AdditionalFiles (add it as a BrainfuckProgram item)",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BF0016: Ambiguous source file.
+    /// </summary>
+    public static readonly DiagnosticDescriptor AmbiguousSourceFile = new(
+        id: "BF0016",
+        title: "Ambiguous source file",
+        messageFormat: "The Brainfuck source path '{0}' does not uniquely match an AdditionalFiles path (candidates: {1}); the first candidate is used, so specify a more specific path or set BrainfuckLogicalPath to disambiguate",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 }

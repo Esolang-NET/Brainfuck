@@ -29,6 +29,7 @@ await Program.SampleMethod5(outputPipe.Writer);
 await outputPipe.Writer.CompleteAsync();
 var outputText = await ReadAllAsUtf8StringAsync(outputPipe.Reader);
 Console.WriteLine($"{nameof(Program.SampleMethod5)}: {outputText}");
+Console.WriteLine($"{nameof(Program.SampleMethod12)}: {Program.SampleMethod12()}");
 await outputPipe.Reader.CompleteAsync();
 
 static async Task<string> ReadAllAsUtf8StringAsync(PipeReader reader)
@@ -136,4 +137,12 @@ static partial class Program
     /// </summary>
     [GenerateBrainfuckMethod("😀😁😂🤣😃😄😅😅😅😅😆😆", IncrementPointer = "😀", DecrementPointer = "😁", IncrementCurrent = "😂", DecrementCurrent = "🤣", Output = "😃", Input = "😄", Begin = "😅", End = "😆")]
     public static partial Task<string?> SampleMethod(string input);
+
+    /// <summary>
+    /// External file pattern: the program lives in
+    /// <c>samples/digits.bf</c>, added as a BrainfuckProgram item
+    /// and named with SourcePath.
+    /// </summary>
+    [GenerateBrainfuckMethod(SourcePath = "samples/digits.bf")]
+    public static partial string? SampleMethod12();
 }
