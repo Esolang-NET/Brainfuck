@@ -1,4 +1,9 @@
-﻿using Esolang.Brainfuck.Generator.Sequences;
+﻿// The legacy BrainfuckOptions form is the generator's resolved
+// syntax representation (it alone can disable or duplicate a
+// command token); the attribute surface steers users to
+// BrainfuckSyntax/BrainfuckAlphabet (BF0017).
+#pragma warning disable CS0618
+using Esolang.Brainfuck.Generator.Sequences;
 using Esolang.Brainfuck.Parser;
 using System.Collections.Immutable;
 using Esolang.Generator;
@@ -1107,13 +1112,21 @@ public partial class MethodGenerator
                 sourceText = inlineSource!;
             }
 
-            if (!TryResolveOptions(methodSymbol, attributeData, compilation, out var options, out var alphabetError))
+            if (!TryResolveOptions(methodSymbol, attributeData, compilation, out var options, out var alphabetError, out var isLegacyForm))
             {
                 var error = alphabetError!.Value;
                 sourceError = (error.Descriptor, new object[] { methodSymbol.Name, error.Detail });
                 return false;
             }
+            if (isLegacyForm)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.LegacyTokenFields,
+                    location,
+                    methodSymbol.Name));
+            }
             sequences = new BrainfuckSequenceEnumerable(sourceText.AsMemory(), options, context.CancellationToken);
+            ReportUnbalancedBrackets(context, location, methodSymbol.Name, sequences, options);
             return true;
         }
 
@@ -1292,27 +1305,29 @@ public partial class MethodGenerator
             AttributeData methodAttribute,
             Compilation compilation,
             out BrainfuckOptions options,
-            out (DiagnosticDescriptor Descriptor, string Detail)? error)
+            out (DiagnosticDescriptor Descriptor, string Detail)? error,
+            out bool isLegacyForm)
         {
             var methodSpecification = AlphabetSpecification.FromAttribute(methodAttribute);
             if (methodSpecification.SpecifiesAlphabet)
-                return TryResolveSpecification(methodSpecification, isMethodScope: true, out options, out error);
+                return TryResolveSpecification(methodSpecification, isMethodScope: true, out options, out error, out isLegacyForm);
 
             for (var type = methodSymbol.ContainingType; type is not null; type = type.ContainingType)
             {
                 var defaults = FindDefaultsAttribute(type.GetAttributes());
                 if (defaults is not null)
                     return TryResolveSpecification(
-                        AlphabetSpecification.FromAttribute(defaults), isMethodScope: false, out options, out error);
+                        AlphabetSpecification.FromAttribute(defaults), isMethodScope: false, out options, out error, out isLegacyForm);
             }
 
             var assemblyDefaults = FindDefaultsAttribute(compilation.Assembly.GetAttributes());
             if (assemblyDefaults is not null)
                 return TryResolveSpecification(
-                    AlphabetSpecification.FromAttribute(assemblyDefaults), isMethodScope: false, out options, out error);
+                    AlphabetSpecification.FromAttribute(assemblyDefaults), isMethodScope: false, out options, out error, out isLegacyForm);
 
             options = new BrainfuckOptions();
             error = null;
+            isLegacyForm = false;
             return true;
         }
 
@@ -1330,10 +1345,12 @@ public partial class MethodGenerator
             AlphabetSpecification specification,
             bool isMethodScope,
             out BrainfuckOptions options,
-            out (DiagnosticDescriptor Descriptor, string Detail)? error)
+            out (DiagnosticDescriptor Descriptor, string Detail)? error,
+            out bool isLegacyForm)
         {
             options = default;
             error = null;
+            isLegacyForm = false;
 
             if (!specification.HasSyntax)
             {
@@ -1343,9 +1360,14 @@ public partial class MethodGenerator
                     // Omitted fields take the standard token, an
                     // empty (or null) field disables that command,
                     // and duplicates keep the parser's deterministic
-                    // resolution. This form is kept unchanged; the
-                    // alphabet forms above are the improved method.
+                    // resolution. The semantics are unchanged, but
+                    // the form is deprecated in favour of the
+                    // alphabet forms, so the caller reports BF0017.
+                    // The token fields themselves cannot carry
+                    // [Obsolete]: Syntax = Custom requires the same
+                    // fields, and that regular use must not warn.
                     options = LegacyOptions(specification);
+                    isLegacyForm = true;
                     return true;
                 }
                 error = (DiagnosticDescriptors.InvalidAlphabet, specification.HasAnyToken
@@ -1422,6 +1444,67 @@ public partial class MethodGenerator
                 Input: Token(5, BrainfuckOptionsDefault.Input),
                 Begin: Token(6, BrainfuckOptionsDefault.Begin),
                 End: Token(7, BrainfuckOptionsDefault.End));
+        }
+
+        // BF0018: an unmatched Begin/End is generated as a no-op
+        // (the same fall-through the Processor defines), which is
+        // almost always a mistyped loop, so it warns instead of
+        // staying silent. It is a warning, not an error, because
+        // the fall-through semantics are defined and existing
+        // programs may rely on them. The check is suppressed when
+        // pairing is impossible by construction: a disabled
+        // (empty/null) bracket token makes the other bracket a
+        // deliberate no-op (brackets as comments), and a bracket
+        // token duplicated by another command token is shadowed
+        // or wins deterministically, so no pair can form either.
+        // Counting the parsed sequences (rather than the source
+        // text) keeps custom alphabets and longest-match
+        // tokenization exact.
+        static void ReportUnbalancedBrackets(
+            SourceProductionContext context,
+            Location location,
+            string methodName,
+            BrainfuckSequenceEnumerable sequences,
+            BrainfuckOptions options)
+        {
+            if (string.IsNullOrEmpty(options.Begin) || string.IsNullOrEmpty(options.End))
+                return;
+            var tokens = new[]
+            {
+                options.IncrementPointer,
+                options.DecrementPointer,
+                options.IncrementCurrent,
+                options.DecrementCurrent,
+                options.Output,
+                options.Input,
+                options.Begin,
+                options.End,
+            };
+            if (tokens.Count(token => token == options.Begin) > 1
+                || tokens.Count(token => token == options.End) > 1)
+                return;
+            var depth = 0;
+            var unmatchedEnd = 0;
+            foreach (var (sequence, _) in sequences)
+            {
+                if (sequence is BrainfuckSequence.Begin)
+                    depth++;
+                else if (sequence is BrainfuckSequence.End)
+                {
+                    if (depth > 0)
+                        depth--;
+                    else
+                        unmatchedEnd++;
+                }
+            }
+            if (depth == 0 && unmatchedEnd == 0)
+                return;
+            context.ReportDiagnostic(Diagnostic.Create(
+                DiagnosticDescriptors.UnbalancedBrackets,
+                location,
+                methodName,
+                depth,
+                unmatchedEnd));
         }
 
         static bool TryGetReturnKind(

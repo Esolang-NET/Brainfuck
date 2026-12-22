@@ -73,7 +73,13 @@ public class BrainfuckMcpToolsTests
     [Test]
     public async Task RunAsync_InfiniteLoop_TimesOut()
     {
-        var result = await BrainfuckMcpTools.RunAsync("+[]", maxSteps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 200);
+        // timeoutMs: 1 is deterministic, not racy: the timeout is
+        // armed after parsing and bounds execution only, the loop
+        // never completes, and the 100M step cap cannot be reached
+        // within 1 ms (a longer timeout only widens the window in
+        // which a fast runner reaches the cap first and reports
+        // step_limit instead).
+        var result = await BrainfuckMcpTools.RunAsync("+[]", maxSteps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 1);
 
         await Assert.That(result.Status).IsEqualTo("timeout");
     }
@@ -385,7 +391,7 @@ public class BrainfuckMcpToolsTests
     public async Task StepAsync_InfiniteLoop_TimesOutWithState()
     {
         var result = await BrainfuckMcpTools.StepAsync(
-            "+[]", steps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 200);
+            "+[]", steps: BrainfuckMcpTools.MaxStepsCap, timeoutMs: 1);
 
         await Assert.That(result.Status).IsEqualTo("timeout");
         await Assert.That(result.Steps).IsLessThan(BrainfuckMcpTools.MaxStepsCap);

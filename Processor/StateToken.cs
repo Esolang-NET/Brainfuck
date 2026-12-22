@@ -1,4 +1,9 @@
-﻿// The state token API is available on net10.0 and later only: the
+﻿// The legacy BrainfuckOptions form is the stored syntax
+// representation (state tokens carry it verbatim, including
+// disabled/duplicate command tokens that BrainfuckAlphabet
+// cannot express); FromAlphabet is the migration surface.
+#pragma warning disable CS0618
+// The state token API is available on net10.0 and later only: the
 // shared envelope codec in Esolang.Processor.Abstractions
 // (StateTokenFormat / StateTokenBase58 / StateTokenPayloadWriter /
 // StateTokenPayloadReader / StateTokenError, namespace

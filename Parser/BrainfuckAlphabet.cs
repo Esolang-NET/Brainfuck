@@ -42,13 +42,14 @@ public enum BrainfuckSyntax
 /// <remarks>
 /// This is the improved settings method backported from Whitespace
 /// (<c>WhitespaceAlphabet</c>): a validated, self-contained token set
-/// with predefined presets, replacing ad-hoc partial
-/// <see cref="BrainfuckOptions"/> strings where a complete syntax is
-/// meant. The legacy options form remains available unchanged,
-/// including empty-string-disables-a-command and duplicate tokens;
-/// an alphabet instead requires every token to be non-empty and
-/// pairwise distinct, so a syntax that disables a command cannot be
-/// expressed as an alphabet. Convert with
+/// with predefined presets, replacing ad-hoc partial legacy-options
+/// strings where a complete syntax is meant. The legacy options
+/// form (<c>BrainfuckOptions</c>) is deprecated, but its semantics
+/// are unchanged, including empty-string-disables-a-command and
+/// duplicate tokens; an alphabet instead requires every token to
+/// be non-empty and pairwise distinct, so a syntax that disables a
+/// command cannot be expressed as an alphabet and has no migration
+/// target. Convert with
 /// <see cref="ToOptions"/>/<see cref="FromOptions"/>.
 /// </remarks>
 public sealed class BrainfuckAlphabet : IEquatable<BrainfuckAlphabet>
@@ -75,14 +76,7 @@ public sealed class BrainfuckAlphabet : IEquatable<BrainfuckAlphabet>
 
     /// <summary>The language itself: <c>&gt; &lt; + - . , [ ]</c>.</summary>
     public static BrainfuckAlphabet Standard { get; } = new(
-        BrainfuckOptionsDefault.IncrementPointer,
-        BrainfuckOptionsDefault.DecrementPointer,
-        BrainfuckOptionsDefault.IncrementCurrent,
-        BrainfuckOptionsDefault.DecrementCurrent,
-        BrainfuckOptionsDefault.Output,
-        BrainfuckOptionsDefault.Input,
-        BrainfuckOptionsDefault.Begin,
-        BrainfuckOptionsDefault.End);
+        ">", "<", "+", "-", ".", ",", "[", "]");
 
     /// <summary>
     /// The Ook! dialect: <c>Ook. Ook?</c> (<c>&gt;</c>),
@@ -215,6 +209,7 @@ public sealed class BrainfuckAlphabet : IEquatable<BrainfuckAlphabet>
     /// A token is null, empty (a disabled command in the legacy
     /// form), or duplicated; such options have no alphabet form.
     /// </exception>
+#pragma warning disable CS0618 // FromOptions/ToOptions are the migration bridge to the obsolete legacy form.
     public static BrainfuckAlphabet FromOptions(IBrainfuckOptions options)
     {
         if (options is null)
@@ -244,6 +239,7 @@ public sealed class BrainfuckAlphabet : IEquatable<BrainfuckAlphabet>
         Input: Input,
         Begin: Begin,
         End: End);
+#pragma warning restore CS0618
 
     /// <summary>Returns the token for a Brainfuck command.</summary>
     /// <param name="sequence">The command.</param>

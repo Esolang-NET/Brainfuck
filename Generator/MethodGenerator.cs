@@ -1,4 +1,9 @@
-﻿using Esolang.Generator;
+﻿// The legacy BrainfuckOptions form is the generator's resolved
+// syntax representation (it alone can disable or duplicate a
+// command token); the attribute surface steers users to
+// BrainfuckSyntax/BrainfuckAlphabet (BF0017).
+#pragma warning disable CS0618
+using Esolang.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System.Reflection;
@@ -173,7 +178,12 @@ public partial class MethodGenerator : IIncrementalGenerator
                     /// <see cref="Syntax"/> is the legacy form: omitted
                     /// fields take the standard token, an empty field
                     /// disables that command, and duplicates keep the
-                    /// parser's deterministic resolution.
+                    /// parser's deterministic resolution. The legacy
+                    /// form is deprecated and reported as BF0017
+                    /// (Warning); specify
+                    /// <see cref="BrainfuckSyntax.Custom"/> with all
+                    /// eight token fields instead where an alphabet
+                    /// can express the syntax.
                     /// </summary>
                     {{GeneratedCodeAttributeSource}}
                     [Conditional("COMPILE_TIME_ONLY")]

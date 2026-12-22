@@ -1,4 +1,9 @@
-﻿using Esolang.Brainfuck.Interpreter.Step;
+﻿// The CLI --syntax-* options deliberately keep the legacy
+// semantics (an empty token disables a command, duplicates
+// resolve deterministically) that BrainfuckAlphabet cannot
+// express, so the legacy form is the CLI's syntax type.
+#pragma warning disable CS0618
+using Esolang.Brainfuck.Interpreter.Step;
 using Esolang.Brainfuck.Processor;
 using Esolang.Interpreter;
 using System.CommandLine;

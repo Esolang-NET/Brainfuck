@@ -3,7 +3,9 @@
 Brainfuck .NET tool.
 
 > **Note:** This README describes 4.1.2. The `step` execution and state-token
-> features below are new in 4.0.0 and are not available in 3.2.2.
+> features below are new in 4.0.0 and are not available in 3.2.2. The
+> `state` subcommand (state-to-JSON inspection) and `--syntax-preset`
+> were added after 4.1.2 and are not yet released.
 
 ## Install
 

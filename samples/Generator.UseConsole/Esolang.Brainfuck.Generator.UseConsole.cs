@@ -135,7 +135,7 @@ static partial class Program
     /// <summary>
     /// Custom token pattern: demonstrates replacing Brainfuck command symbols.
     /// </summary>
-    [GenerateBrainfuckMethod("😀😁😂🤣😃😄😅😅😅😅😆😆", IncrementPointer = "😀", DecrementPointer = "😁", IncrementCurrent = "😂", DecrementCurrent = "🤣", Output = "😃", Input = "😄", Begin = "😅", End = "😆")]
+    [GenerateBrainfuckMethod("😀😁😂🤣😃😄😅😅😅😅😆😆😆😆", Syntax = BrainfuckSyntax.Custom, IncrementPointer = "😀", DecrementPointer = "😁", IncrementCurrent = "😂", DecrementCurrent = "🤣", Output = "😃", Input = "😄", Begin = "😅", End = "😆")]
     public static partial Task<string?> SampleMethod(string input);
 
     /// <summary>

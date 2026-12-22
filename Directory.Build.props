@@ -37,7 +37,10 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <IsPublishable>false</IsPublishable>
-    <NoWarn>$(NoWarn);CS1591;IDE1006</NoWarn>
+    <!-- CS0618: tests deliberately cover the obsolete legacy
+         BrainfuckOptions form; its deprecation is asserted by
+         reflection in Parser.Tests instead. -->
+    <NoWarn>$(NoWarn);CS1591;IDE1006;CS0618</NoWarn>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 

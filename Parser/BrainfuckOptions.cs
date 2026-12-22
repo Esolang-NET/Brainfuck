@@ -10,7 +10,18 @@
 /// <param name="Input">Accept one byte of input, storing its value in the byte at the data pointer.</param>
 /// <param name="Begin">If the byte at the data pointer is zero, then instead of moving the instruction pointer forward to the next command, jump it forward to the command after the matching ] command.</param>
 /// <param name="End">If the byte at the data pointer is nonzero, then instead of moving the instruction pointer forward to the next command, jump it back to the command after the matching [ command.</param>
+/// <remarks>
+/// Deprecated in favour of <c>BrainfuckAlphabet</c>
+/// (<c>Esolang.Brainfuck.Parser</c>). The legacy form remains the
+/// internal syntax representation (the generator's resolution
+/// result, the step engine, and state-token storage), and it is
+/// still the only form that can disable a command (an empty
+/// token) or duplicate a token; an alphabet requires every token
+/// to be non-empty and pairwise distinct, so such a syntax has
+/// no alphabet equivalent.
+/// </remarks>
 [Serializable]
+[Obsolete("Use BrainfuckAlphabet (Esolang.Brainfuck.Parser) instead: BrainfuckAlphabet.Standard/Ook, BrainfuckAlphabet.Create for custom tokens, and the FromAlphabet factories. A syntax that disables a command (an empty token) or duplicates a token has no BrainfuckAlphabet equivalent and keeps working only through this legacy form.")]
 public readonly record struct BrainfuckOptions(
         string IncrementPointer = BrainfuckOptionsDefault.IncrementPointer,
         string DecrementPointer = BrainfuckOptionsDefault.DecrementPointer,

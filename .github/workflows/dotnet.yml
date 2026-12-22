@@ -275,6 +275,34 @@ jobs:
         nuspec=$(unzip -p "$mcp_pointer" dotnet-brainfuck-mcp.nuspec)
         grep -qF '<packageType name="McpServer" />' <<<"$nuspec"
       
+    # Symbol packages are configured in Directory.Build.props
+    # (IncludeSymbols + SymbolPackageFormat=snupkg), but nothing
+    # failed if they stopped being generated. Assert one .snupkg
+    # beside each symbol-bearing .nupkg the Pack step produced:
+    # Parser, Processor, and the two portable tool packages. The
+    # Generator package sets IncludeSymbols=false and the pointer
+    # packages are packed with IncludeSymbols=false (they contain
+    # no assemblies), so neither has a .snupkg to assert.
+    - name: Assert symbol packages (.snupkg)
+      if: ${{ matrix.os == 'ubuntu-latest' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        for pattern in \
+          'artifacts/Esolang.Brainfuck.Parser.[0-9]*.snupkg' \
+          'artifacts/Esolang.Brainfuck.Processor.[0-9]*.snupkg' \
+          'artifacts/dotnet-brainfuck.[0-9]*.snupkg' \
+          'artifacts/dotnet-brainfuck-mcp.[0-9]*.snupkg'; do
+          matches=($pattern)
+          if [ "${#matches[@]}" -ne 1 ] || [ ! -s "${matches[0]}" ]; then
+            echo "::error::Expected exactly one non-empty $pattern, found ${#matches[@]}: ${matches[*]:-none}"
+            ls -l artifacts/ || true
+            exit 1
+          fi
+          echo "Symbol package: ${matches[0]}"
+        done
+
     - uses: actions/upload-artifact@v7
       if: ${{ matrix.os == 'ubuntu-latest' }}
       with:

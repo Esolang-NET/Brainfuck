@@ -146,4 +146,43 @@ public class BrainfuckAlphabetTests
     public async Task SequenceEnumerable_NullAlphabet_Throws()
         => await Assert.That(() => BrainfuckSequenceEnumerable.FromAlphabet("+", null!))
             .Throws<ArgumentNullException>();
+
+    [Test]
+    public async Task FromAlphabet_ReadOnlyMemory_ParsesSliceWithoutCopy()
+    {
+        // A slice of a larger buffer: only the sliced program is
+        // parsed, and the retained Source is that slice.
+        var buffer = "xxOok. Ook. Ook! Ook.yy".AsMemory(2, 19);
+        var enumerable = BrainfuckSequenceEnumerable.FromAlphabet(buffer, BrainfuckAlphabet.Ook);
+        await Assert.That(enumerable.Source.Equals(buffer)).IsTrue();
+        await Assert.That(enumerable.Source.ToString()).IsEqualTo("Ook. Ook. Ook! Ook.");
+        var sequences = enumerable.Select(static v => v.Sequence).ToArray();
+        await Assert.That(sequences).IsEquivalentTo(
+            (BrainfuckSequence[])[BrainfuckSequence.IncrementCurrent, BrainfuckSequence.Comment, BrainfuckSequence.Output]);
+        await Assert.That(() => BrainfuckSequenceEnumerable.FromAlphabet(buffer, null!))
+            .Throws<ArgumentNullException>();
+        // A null literal converts to both string and
+        // ReadOnlyMemory<char>; overload resolution priority
+        // keeps it binding to the string form (empty source), as
+        // before the Memory form existed, instead of CS0121.
+        await Assert.That(BrainfuckSequenceEnumerable.FromAlphabet(null!, BrainfuckAlphabet.Standard).Count())
+            .IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LegacyOptionsTypes_AreObsoleteWithMigrationMessage()
+    {
+        // The legacy runtime form is deprecated (warning, not
+        // error) in favour of BrainfuckAlphabet, and the message
+        // names the semantics that have no alphabet equivalent.
+        foreach (var type in new[] { typeof(BrainfuckOptions), typeof(IBrainfuckOptions), typeof(BrainfuckOptionsDefault) })
+        {
+            var obsolete = type.GetCustomAttributes(typeof(ObsoleteAttribute), inherit: false)
+                .Cast<ObsoleteAttribute>().Single();
+            await Assert.That(obsolete.IsError).IsFalse();
+            await Assert.That(obsolete.Message ?? string.Empty).Contains("BrainfuckAlphabet");
+            await Assert.That(obsolete.Message ?? string.Empty).Contains("no");
+            await Assert.That(obsolete.Message ?? string.Empty).Contains("equivalent");
+        }
+    }
 }

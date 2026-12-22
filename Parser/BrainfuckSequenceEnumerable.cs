@@ -1,4 +1,10 @@
 ﻿using Esolang.Brainfuck.Parser;
+using System.Runtime.CompilerServices;
+
+// The legacy options type is this parser's syntax representation
+// (and the only form that can disable or duplicate a command
+// token); BrainfuckAlphabet converts to it at the boundary.
+#pragma warning disable CS0618
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -58,8 +64,29 @@ public sealed partial record BrainfuckSequenceEnumerable(ReadOnlyMemory<char> So
     /// <param name="alphabet">The alphabet the source is written in.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <exception cref="ArgumentNullException"><paramref name="alphabet"/> is null.</exception>
+    // Priority over the ReadOnlyMemory<char> form so a null or
+    // default literal keeps binding here (it converts to both
+    // string and ReadOnlyMemory<char> via char[]), as it did
+    // before the Memory form existed.
+    [OverloadResolutionPriority(1)]
     public static BrainfuckSequenceEnumerable FromAlphabet(string source, BrainfuckAlphabet alphabet, CancellationToken cancellationToken = default)
-        => new(source.AsMemory(), (alphabet ?? throw new ArgumentNullException(nameof(alphabet))).ToOptions(), cancellationToken);
+        => FromAlphabet(source.AsMemory(), alphabet, cancellationToken);
+
+    /// <summary>
+    /// Creates a parser for source written in an alphabet, from a
+    /// <see cref="ReadOnlyMemory{T}"/> slice that is kept as-is
+    /// (not copied), matching the
+    /// <see cref="BrainfuckSequenceEnumerable(ReadOnlyMemory{char}, IBrainfuckOptions, CancellationToken)"/>
+    /// constructor. There is no <see cref="ReadOnlySpan{T}"/> form:
+    /// the parser retains the source, so a span would have to be
+    /// copied into a string or array first.
+    /// </summary>
+    /// <param name="source">The Brainfuck source code to parse.</param>
+    /// <param name="alphabet">The alphabet the source is written in.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="alphabet"/> is null.</exception>
+    public static BrainfuckSequenceEnumerable FromAlphabet(ReadOnlyMemory<char> source, BrainfuckAlphabet alphabet, CancellationToken cancellationToken = default)
+        => new(source, (alphabet ?? throw new ArgumentNullException(nameof(alphabet))).ToOptions(), cancellationToken);
 
     /// <summary>
     /// brainfuck source to sequence parser.

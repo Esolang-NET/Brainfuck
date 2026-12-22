@@ -3,6 +3,13 @@ namespace Esolang.Brainfuck;
 /// <summary>
 /// brainfuck options interface
 /// </summary>
+/// <remarks>
+/// Deprecated in favour of <c>BrainfuckAlphabet</c>
+/// (<c>Esolang.Brainfuck.Parser</c>); see
+/// <c>BrainfuckOptions</c> for the legacy semantics that have no
+/// alphabet equivalent (disabled or duplicate command tokens).
+/// </remarks>
+[Obsolete("Use BrainfuckAlphabet (Esolang.Brainfuck.Parser) instead: BrainfuckAlphabet.Standard/Ook, BrainfuckAlphabet.Create for custom tokens, and the FromAlphabet factories. A syntax that disables a command (an empty token) or duplicates a token has no BrainfuckAlphabet equivalent and keeps working only through this legacy form.")]
 public interface IBrainfuckOptions
 {
     /// <summary>

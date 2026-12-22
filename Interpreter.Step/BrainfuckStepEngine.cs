@@ -1,4 +1,9 @@
-﻿using Esolang.Brainfuck.Processor;
+﻿// The legacy BrainfuckOptions form is the step engine's syntax
+// representation: state tokens store it verbatim, including
+// disabled/duplicate command tokens that BrainfuckAlphabet
+// cannot express (the CLI accepts every stored syntax).
+#pragma warning disable CS0618
+using Esolang.Brainfuck.Processor;
 using System.Text;
 
 namespace Esolang.Brainfuck.Interpreter.Step;
@@ -308,9 +313,13 @@ public static class BrainfuckStepEngine
         var inputIndex = 0;
         var eofDelivered = false;
 
-        using var timeoutSource = timeoutMs is { } timeout
-            ? new CancellationTokenSource(timeout)
-            : new CancellationTokenSource();
+        // The timeout is armed only after the source is parsed
+        // (below), so it bounds execution, not parsing: a timeout
+        // that fires during parsing would otherwise report a
+        // default machine state and issue a token for a program
+        // that never started. Host cancellation still applies to
+        // parsing through the linked token.
+        using var timeoutSource = new CancellationTokenSource();
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
         var token = linkedSource.Token;
 
@@ -322,6 +331,8 @@ public static class BrainfuckStepEngine
                     .ToArray()
                     .AsMemory(),
                 Stack: [0], SequencesIndex: 0, StackIndex: 0));
+            if (timeoutMs is { } timeout)
+                timeoutSource.CancelAfter(timeout);
             while (machine.HasNext)
             {
                 if (maxSteps is { } stepLimit && executedSteps >= stepLimit)
@@ -446,9 +457,13 @@ public static class BrainfuckStepEngine
         BrainfuckMachine? machine = null;
         var inputIndex = 0;
 
-        using var timeoutSource = timeoutMs is { } timeout
-            ? new CancellationTokenSource(timeout)
-            : new CancellationTokenSource();
+        // The timeout is armed only after the source is parsed
+        // (below), so it bounds execution, not parsing: a timeout
+        // that fires during parsing would otherwise report a
+        // default machine state and issue a token for a program
+        // that never started. Host cancellation still applies to
+        // parsing through the linked token.
+        using var timeoutSource = new CancellationTokenSource();
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
         var token = linkedSource.Token;
 
@@ -463,6 +478,8 @@ public static class BrainfuckStepEngine
                     .ToArray()
                     .AsMemory(),
                 Stack: [0], SequencesIndex: 0, StackIndex: 0));
+            if (timeoutMs is { } timeout)
+                timeoutSource.CancelAfter(timeout);
             while (machine.HasNext)
             {
                 if (executedSteps >= stepBudget)

@@ -307,7 +307,10 @@ public class StepCommandTests
     [Test]
     public async Task Step_Timeout_Exits124WithToken()
     {
-        var result = await RunCli("step", "+[]", "--steps", "100000000", "--timeout-ms", "200");
+        // A step budget no runner reaches within the timeout, so
+        // the timeout (armed after parsing, bounding execution
+        // only) is what stops the loop, deterministically.
+        var result = await RunCli("step", "+[]", "--steps", "100000000000", "--timeout-ms", "1");
 
         await Assert.That(result.ExitCode).IsEqualTo(124);
         await Assert.That(result.Stderr).Contains("status: timeout");
@@ -492,7 +495,7 @@ public class StepCommandTests
     [Test]
     public async Task Root_TimeoutAndOutputLimit_ExitCodes()
     {
-        var timeout = await RunCli("+[]", "--timeout-ms", "200");
+        var timeout = await RunCli("+[]", "--timeout-ms", "1");
         await Assert.That(timeout.ExitCode).IsEqualTo(124);
         await Assert.That(timeout.Stderr).Contains("status: timeout");
 

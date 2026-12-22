@@ -2,6 +2,11 @@
 
 Brainfuck source generator for .NET.
 
+> **Note:** This README describes 4.1.2. The `string?` input parameter,
+> external `.bf` source (`SourcePath`, BF0015/BF0016), and the
+> BF0017/BF0018 warnings were added after 4.1.2 and are not yet
+> released.
+
 ## Install
 
 ```bash
@@ -317,7 +322,7 @@ the generator.
 
 ## Alphabets and Shared Defaults
 
-The tokens that stand for the eight Brainfuck commands can be selected per method with `Syntax`, shared with `BrainfuckDefaults`, or given in the legacy token-field form. All three forms are supported; the legacy form is not obsolete.
+The tokens that stand for the eight Brainfuck commands can be selected per method with `Syntax`, shared with `BrainfuckDefaults`, or given in the legacy token-field form. All three forms are supported; the legacy form is deprecated and reported as [BF0017](Rules/BF0017.md) (Warning), because the alphabet forms are the improved method. The warning comes from the generator, not from `[Obsolete]` on the token fields: `Syntax = BrainfuckSyntax.Custom` requires the same eight fields, and that regular use must not warn.
 
 ```cs
 using Esolang.Brainfuck;
@@ -351,9 +356,12 @@ partial class SharedSample
     public static partial string? SampleMethod();
 }
 
-// Legacy form: token fields without Syntax. Omitted fields take
-// the standard token, an empty field disables that command, and
-// duplicate tokens keep the parser's deterministic resolution.
+// Legacy form (deprecated, BF0017): token fields without Syntax.
+// Omitted fields take the standard token, an empty field disables
+// that command, and duplicate tokens keep the parser's
+// deterministic resolution. Disabling a command and duplicate
+// tokens have no alphabet equivalent, so a method relying on
+// them keeps this form (and the warning) for now.
 partial class LegacySample
 {
     [GenerateBrainfuckMethod("A.", IncrementCurrent = "A")]
@@ -385,6 +393,8 @@ The same alphabet model is available at runtime as `BrainfuckAlphabet` in the Pa
 | [BF0014](Rules/BF0014.md) | Conflicting specification: inline source with `SourcePath`, or a predefined `Syntax` with token fields (Error). |
 | [BF0015](Rules/BF0015.md) | Source file not found in AdditionalFiles (Error). |
 | [BF0016](Rules/BF0016.md) | Ambiguous source file match; first candidate used (Warning). |
+| [BF0017](Rules/BF0017.md) | Legacy token-field form (token fields without `Syntax`); use an alphabet form instead (Warning). |
+| [BF0018](Rules/BF0018.md) | Unbalanced brackets; an unmatched bracket is generated as a no-op (Warning). |
 
 ## See also
 
