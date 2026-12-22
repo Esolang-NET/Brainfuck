@@ -6,6 +6,12 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `Esolang.Brainfuck.Generator`: a `string?` input parameter is now accepted, matching the Piet generator's language-side normalization until the shared binder accepts it. Passing `null` reads as empty input (the generated body uses the parenthesized `input ?? string.Empty` form, so no nullable warning leaks into the consumer's build); an oblivious `string` parameter (no `#nullable`) is treated the same way. Duplicates report like other duplicate inputs: `string` + `string?` and `string?` + `string?` are BF0004, and a `string?` next to a `TextReader`/`PipeReader` input is BF0005.
+- `Esolang.Brainfuck.Generator`: external file source, in the Whitespace generator's shape. `GenerateBrainfuckMethodAttribute` gains a parameterless constructor and a `SourcePath` field; exactly one of inline source and `SourcePath` must be specified. Add the `.bf` file as a `BrainfuckProgram` item (the package's buildTransitive targets copy it to an intermediate `.bf.txt` AdditionalFiles entry and record its project-relative path as `BrainfuckLogicalPath` metadata, which can be set explicitly to disambiguate; a directly added `AdditionalFiles` entry also works). Matching ranks exact path over path suffix over file name only, case- and separator-insensitively; the file extension is not validated. New diagnostics: BF0015 (SourcePath matches no AdditionalFiles entry, Error) and BF0016 (ambiguous or file-name-only match, Warning, first candidate used). Inline source combined with `SourcePath` is BF0014 (conflicting specification, as Whitespace WS0017), and neither, a null source, an empty inline source, or a blank `SourcePath` is BF0001, whose title and message now say so. Alphabet settings (`Syntax`, custom/legacy token fields, `BrainfuckDefaults`) apply to file source exactly as to inline source, and an empty file is a valid empty program (an empty inline source remains BF0001). The attribute source stays nullable-oblivious and C# 7.3 compatible, so `SourcePath` is declared `string` rather than `string?`; `null` is still accepted and reported as BF0001. The UseConsole sample gains a `SourcePath` method over `samples/digits.bf`.
+
+
 ## [4.1.2] - 2026-12-22
 
 ### Changed

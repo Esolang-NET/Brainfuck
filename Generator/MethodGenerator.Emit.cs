@@ -14,9 +14,9 @@ namespace Esolang.Brainfuck.Generator;
 
 public partial class MethodGenerator
 {
-    static EmittedMethod Emit(SourceProductionContext context, GeneratorAttributeSyntaxContext source, LanguageVersion currentLanguageVersion, Compilation compilation, KnownTypes types)
+    static EmittedMethod Emit(SourceProductionContext context, GeneratorAttributeSyntaxContext source, ImmutableArray<AdditionalSourceFile> files, LanguageVersion currentLanguageVersion, Compilation compilation, KnownTypes types)
     {
-        Status status = new(context, source, currentLanguageVersion, compilation, types);
+        Status status = new(context, source, files, currentLanguageVersion, compilation, types);
         if (status.HasError)
             return EmitErrorMethod(status);
         return EmitSuccessMethod(status);
@@ -919,7 +919,7 @@ public partial class MethodGenerator
         public readonly bool IsReadOnly { get; }
         public readonly Compilation Compilation { get; }
         public readonly KnownTypes Types { get; }
-        public Status(SourceProductionContext context, GeneratorAttributeSyntaxContext source, LanguageVersion currentLanguageVersion, Compilation compilation, KnownTypes types)
+        public Status(SourceProductionContext context, GeneratorAttributeSyntaxContext source, ImmutableArray<AdditionalSourceFile> files, LanguageVersion currentLanguageVersion, Compilation compilation, KnownTypes types)
         {
             Compilation = compilation;
             Types = types;
@@ -945,29 +945,16 @@ public partial class MethodGenerator
                         methodSymbol.Name,
                         currentLanguageVersion.ToString()));
             }
-            if (!TryGetSources(methodSymbol, compilation, out var sequences, out var alphabetError, context.CancellationToken))
+            if (!TryGetSources(methodSymbol, compilation, files, context, methodDeclarationSyntax.Identifier.GetLocation(), out var sequences, out var sourceError))
             {
                 InvalidValueParameter = true;
-                if (alphabetError is { } error)
-                {
-                    context.ReportDiagnostic(
-                        Diagnostic.Create(
-                            error.Descriptor,
-                            methodDeclarationSyntax.Identifier.GetLocation(),
-                            methodSymbol.Name,
-                            error.Detail));
-                    Error = (error.Descriptor, string.Format(error.Descriptor.MessageFormat.ToString(), methodSymbol.Name, error.Detail));
-                }
-                else
-                {
-                    var diagnostic = DiagnosticDescriptors.InvalidValueParameter;
-                    context.ReportDiagnostic(
-                        Diagnostic.Create(
-                            diagnostic,
-                            methodDeclarationSyntax.Identifier.GetLocation(),
-                            methodSymbol.Name));
-                    Error = (diagnostic, string.Format(diagnostic.MessageFormat.ToString(), methodSymbol.Name));
-                }
+                var error = sourceError!.Value;
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        error.Descriptor,
+                        methodDeclarationSyntax.Identifier.GetLocation(),
+                        error.Args));
+                Error = (error.Descriptor, string.Format(error.Descriptor.MessageFormat.ToString(), error.Args));
                 return;
             }
             Sequences = sequences;
@@ -1048,28 +1035,198 @@ public partial class MethodGenerator
         static bool TryGetSources(
             IMethodSymbol methodSymbol,
             Compilation compilation,
+            ImmutableArray<AdditionalSourceFile> files,
+            SourceProductionContext context,
+            Location location,
             out BrainfuckSequenceEnumerable sequences,
-            out (DiagnosticDescriptor Descriptor, string Detail)? alphabetError,
-            CancellationToken cancellationToken
+            out (DiagnosticDescriptor Descriptor, object[] Args)? sourceError
         )
         {
             sequences = default!;
-            alphabetError = null;
+            sourceError = null;
             var attributeData = methodSymbol.GetAttributes().Single(
                 x => x.AttributeClass?.ToDisplayString() == NameSpaceName + "." + ClassNameBrainfuckAttribution
             );
 
-            if (attributeData.ConstructorArguments is not { Length: > 0 }
-                || attributeData.ConstructorArguments[0] is not { IsNull: false, Value: string source }
-                || string.IsNullOrEmpty(source))
+            // Source selection: inline argument xor SourcePath, the
+            // same shape as the Whitespace generator. An empty inline
+            // source stays BF0001 here (the long-standing Brainfuck
+            // behavior), unlike Whitespace where "" is a valid empty
+            // program; an empty file is a valid empty program.
+            string? inlineSource = null;
+            var hasInlineSource = attributeData.ConstructorArguments.Length > 0;
+            if (hasInlineSource)
+                inlineSource = attributeData.ConstructorArguments[0].Value as string;
+
+            string? sourcePath = null;
+            var hasSourcePath = false;
+            foreach (var namedArgument in attributeData.NamedArguments)
             {
+                if (namedArgument.Key == "SourcePath")
+                {
+                    hasSourcePath = true;
+                    sourcePath = namedArgument.Value.Value as string;
+                }
+            }
+
+            if (hasInlineSource && string.IsNullOrEmpty(inlineSource))
+            {
+                sourceError = (DiagnosticDescriptors.InvalidValueParameter, new object[] { methodSymbol.Name });
                 return false;
             }
-            if (!TryResolveOptions(methodSymbol, attributeData, compilation, out var options, out alphabetError))
+            if (hasSourcePath && string.IsNullOrWhiteSpace(sourcePath))
+            {
+                sourceError = (DiagnosticDescriptors.InvalidValueParameter, new object[] { methodSymbol.Name });
                 return false;
-            sequences = new BrainfuckSequenceEnumerable(source!.AsMemory(), options, cancellationToken);
+            }
+            if (hasInlineSource && hasSourcePath)
+            {
+                sourceError = (DiagnosticDescriptors.ConflictingSpecification,
+                    new object[] { methodSymbol.Name, "inline source and SourcePath cannot both be specified" });
+                return false;
+            }
+            if (!hasInlineSource && !hasSourcePath)
+            {
+                sourceError = (DiagnosticDescriptors.InvalidValueParameter, new object[] { methodSymbol.Name });
+                return false;
+            }
+
+            string sourceText;
+            if (hasSourcePath)
+            {
+                var resolved = ResolveSourceFile(context, files, sourcePath!, location);
+                if (resolved is null)
+                {
+                    sourceError = (DiagnosticDescriptors.SourceFileNotFound, new object[] { sourcePath! });
+                    return false;
+                }
+                sourceText = resolved;
+            }
+            else
+            {
+                sourceText = inlineSource!;
+            }
+
+            if (!TryResolveOptions(methodSymbol, attributeData, compilation, out var options, out var alphabetError))
+            {
+                var error = alphabetError!.Value;
+                sourceError = (error.Descriptor, new object[] { methodSymbol.Name, error.Detail });
+                return false;
+            }
+            sequences = new BrainfuckSequenceEnumerable(sourceText.AsMemory(), options, context.CancellationToken);
             return true;
         }
+
+        // Rank candidates by match specificity instead of taking the
+        // first match of any kind: an exact path match beats a
+        // path-suffix match, which beats a file-name-only match.
+        // Several distinct candidates tied at the best rank are
+        // ambiguous (BF0016); the first of them still wins so
+        // generation continues. Same resolution as the Whitespace
+        // and Funge generators.
+        static string? ResolveSourceFile(
+            SourceProductionContext context,
+            ImmutableArray<AdditionalSourceFile> files,
+            string sourcePath,
+            Location location)
+        {
+            var normalizedSource = NormalizePath(sourcePath);
+            if (normalizedSource.Length == 0)
+                return null;
+            var bestRank = int.MaxValue;
+            var bestCandidates = new List<(string Path, string PhysicalPath, string Text)>();
+            foreach (var file in files)
+            {
+                context.CancellationToken.ThrowIfCancellationRequested();
+                if (file.Text is null)
+                    continue;
+                // The .targets file appends ".bf.txt" to the
+                // intermediate copy; when no logical path was
+                // recorded (for example a directly added
+                // AdditionalFiles entry), rank both the physical
+                // path and the suffix-stripped form, so a file
+                // literally named "*.bf.txt" stays addressable by
+                // its full name as well.
+                const string intermediateSuffix = ".bf.txt";
+                var normalizedFile = NormalizePath(file.Path);
+                var compareForms = !string.IsNullOrWhiteSpace(file.LogicalPath)
+                    ? new[] { NormalizePath(file.LogicalPath!) }
+                    : normalizedFile.EndsWith(intermediateSuffix, StringComparison.OrdinalIgnoreCase)
+                        ? new[]
+                        {
+                            normalizedFile,
+                            normalizedFile.Substring(0, normalizedFile.Length - intermediateSuffix.Length),
+                        }
+                        : new[] { normalizedFile };
+                var compareFile = compareForms[0];
+                var rank = int.MaxValue;
+                foreach (var form in compareForms)
+                {
+                    // A stripped ".bf.txt" form can be empty or end
+                    // in "/" ("dir/.bf.txt" -> "dir/"); such a form
+                    // names no file and must not match.
+                    if (form.Length == 0 || form.EndsWith("/", StringComparison.Ordinal))
+                        continue;
+                    var formRank = string.Equals(form, normalizedSource, StringComparison.OrdinalIgnoreCase) ? 0
+                        : form.EndsWith("/" + normalizedSource, StringComparison.OrdinalIgnoreCase) ? 1
+                        : string.Equals(System.IO.Path.GetFileName(form),
+                               System.IO.Path.GetFileName(normalizedSource), StringComparison.OrdinalIgnoreCase) ? 2
+                        : int.MaxValue;
+                    if (formRank < rank)
+                    {
+                        rank = formRank;
+                        compareFile = form;
+                    }
+                }
+                if (rank == int.MaxValue || rank > bestRank)
+                    continue;
+                if (rank < bestRank)
+                {
+                    bestRank = rank;
+                    bestCandidates.Clear();
+                }
+                // The same file listed twice (same physical path,
+                // logical path, and text) is one candidate, not an
+                // ambiguity. Distinct physical files that share a
+                // logical path stay distinct candidates.
+                if (!bestCandidates.Any(candidate =>
+                        string.Equals(candidate.Path, compareFile, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(candidate.PhysicalPath, normalizedFile, StringComparison.OrdinalIgnoreCase)
+                        && candidate.Text == file.Text))
+                    bestCandidates.Add((compareFile, normalizedFile, file.Text));
+            }
+
+            if (bestCandidates.Count == 0)
+                return null;
+
+            // A file-name-only match (rank 2) means the directory part
+            // of the specified path matched no candidate, so warn even
+            // for a single candidate: it may be a same-named file from
+            // another directory than the one specified.
+            if (bestCandidates.Count > 1 || bestRank == 2)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.AmbiguousSourceFile,
+                    location,
+                    sourcePath,
+                    string.Join(", ", bestCandidates.Select(candidate =>
+                        bestCandidates.Count(other => string.Equals(
+                            other.Path, candidate.Path, StringComparison.OrdinalIgnoreCase)) > 1
+                            ? $"{candidate.Path} [{candidate.PhysicalPath}]"
+                            : candidate.Path))));
+            }
+
+            return bestCandidates[0].Text;
+        }
+
+        // Drop empty and "." segments (the Funge generator's
+        // normalization), so "./samples/digits.bf" and
+        // "/samples/digits.bf" match the logical path
+        // "samples/digits.bf" exactly instead of falling back to a
+        // file-name-only match.
+        static string NormalizePath(string path)
+            => string.Join("/", path.Replace('\\', '/').Trim().Split('/')
+                .Where(static segment => segment.Length > 0 && segment != "."));
 
         // One scope's alphabet specification as written in an
         // attribute: a Syntax value, token fields, both, or neither.
@@ -1294,10 +1451,10 @@ public partial class MethodGenerator
             dest = null;
             parameterOptions = default!;
 
-            var binding = MethodSignatureBinder.Bind(
+            var binding = NormalizeNullableStringInputBinding(MethodSignatureBinder.Bind(
                 methodSymbol,
                 types
-            );
+            ), types);
             if (binding is { IsValid: true, UnhandledParameters.Count: > 0 })
             {
                 var parameter = binding.UnhandledParameters[0];
@@ -1357,7 +1514,8 @@ public partial class MethodGenerator
             var variableTextWriter = binding.OutputKind == MethodOutputKind.TextWriter ? binding.OutputExpression : string.Empty;
             var variablePipeReader = binding.InputKind == MethodInputKind.PipeReader ? binding.InputExpression : string.Empty;
             var variableTextReader = binding.InputKind == MethodInputKind.TextReader ? binding.InputExpression : string.Empty;
-            var variableInputString = binding.InputKind == MethodInputKind.String ? binding.InputExpression : string.Empty;
+            var stringInputExpression = GetStringInputExpression(binding, methodSymbol, types);
+            var variableInputString = binding.InputKind == MethodInputKind.String ? stringInputExpression : string.Empty;
             var variableLogger = binding.LoggerExpression ?? string.Empty;
 
             parameterOptions = new(
@@ -1378,6 +1536,131 @@ public partial class MethodGenerator
 
             return true;
         }
+
+        // The shared binder rejects a nullable-annotated string
+        // parameter, leaving it unhandled (an oblivious string
+        // parameter is bound as-is); the Piet
+        // generator normalizes that shape language-side, and this is
+        // the same normalization until the binder accepts it. A null
+        // argument is empty input (see GetStringInputExpression).
+        // Duplicates keep the binder's DuplicateInput error, so
+        // string + string? and string? + string? report like any
+        // other duplicate input.
+        static MethodSignatureBinding NormalizeNullableStringInputBinding(
+            MethodSignatureBinding binding,
+            KnownTypes types)
+        {
+            if (!binding.IsValid || binding.UnhandledParameters.Count == 0)
+            {
+                return binding;
+            }
+
+            var nullableStringParameters = binding.UnhandledParameters
+                .Where(p => IsNullableOrObliviousStringParameter(p, types))
+                .ToImmutableArray();
+
+            if (nullableStringParameters.Length == 0)
+            {
+                return binding;
+            }
+
+            if (nullableStringParameters.Length != binding.UnhandledParameters.Count)
+            {
+                // Mixed with genuinely unsupported parameters: drop
+                // the nullable strings from the unhandled list so
+                // the BF0003 diagnostic points at the unsupported
+                // parameter, not at the valid string? input.
+                return new MethodSignatureBinding(
+                    binding.ReturnKind,
+                    binding.InputKind,
+                    binding.OutputKind,
+                    binding.InputExpression,
+                    binding.OutputExpression,
+                    binding.CancellationTokenName,
+                    binding.LoggerExpression,
+                    binding.IsLoggerFromParameter,
+                    binding.UnhandledParameters
+                        .Where(p => !IsNullableOrObliviousStringParameter(p, types))
+                        .ToImmutableArray(),
+                    null);
+            }
+
+            if (binding.HasExplicitInput)
+            {
+                var duplicate = nullableStringParameters[0];
+                return new MethodSignatureBinding(
+                    binding.ReturnKind,
+                    binding.InputKind,
+                    binding.OutputKind,
+                    binding.InputExpression,
+                    binding.OutputExpression,
+                    binding.CancellationTokenName,
+                    binding.LoggerExpression,
+                    binding.IsLoggerFromParameter,
+                    [],
+                    new DuplicateInput(duplicate, binding.InputKind, duplicate.Locations.FirstOrDefault()));
+            }
+
+            if (nullableStringParameters.Length > 1)
+            {
+                var duplicate = nullableStringParameters[1];
+                return new MethodSignatureBinding(
+                    binding.ReturnKind,
+                    MethodInputKind.String,
+                    binding.OutputKind,
+                    nullableStringParameters[0].Name,
+                    binding.OutputExpression,
+                    binding.CancellationTokenName,
+                    binding.LoggerExpression,
+                    binding.IsLoggerFromParameter,
+                    [],
+                    new DuplicateInput(duplicate, MethodInputKind.String, duplicate.Locations.FirstOrDefault()));
+            }
+
+            var inputParameter = nullableStringParameters[0];
+            return new MethodSignatureBinding(
+                binding.ReturnKind,
+                MethodInputKind.String,
+                binding.OutputKind,
+                inputParameter.Name,
+                binding.OutputExpression,
+                binding.CancellationTokenName,
+                binding.LoggerExpression,
+                binding.IsLoggerFromParameter,
+                [],
+                null);
+        }
+
+        // The generated body uses the string input expression only
+        // inside string.IsNullOrEmpty(...) and
+        // Encoding.UTF8.GetBytes(...), but the fallback is still
+        // parenthesized so the expression stays safe in any position:
+        // a null string? argument reads as empty input instead of
+        // warning CS8604 in the generated code. Escaping is
+        // idempotent for the binder's escaped keyword-name form and
+        // fixes the raw form the normalization above produces.
+        static string GetStringInputExpression(
+            MethodSignatureBinding binding,
+            IMethodSymbol methodSymbol,
+            KnownTypes types)
+        {
+            if (binding.InputKind != MethodInputKind.String || string.IsNullOrEmpty(binding.InputExpression))
+            {
+                return binding.InputExpression ?? string.Empty;
+            }
+
+            var escapedInputExpression = Utils.EscapeIdentifier(binding.InputExpression);
+            var inputParameter = methodSymbol.Parameters.FirstOrDefault(
+                p => Utils.MatchesBinderName(p.Name, binding.InputExpression));
+            return inputParameter is not null && IsNullableOrObliviousStringParameter(inputParameter, types)
+                ? "(" + escapedInputExpression + " ?? string.Empty)"
+                : escapedInputExpression;
+        }
+
+        static bool IsNullableOrObliviousStringParameter(IParameterSymbol parameter, KnownTypes types)
+            => parameter.RefKind == RefKind.None
+                && types.IsString(parameter.Type, null)
+                && parameter.NullableAnnotation != NullableAnnotation.NotAnnotated;
 
         static string? InputKindName(MethodInputKind kind)
         {

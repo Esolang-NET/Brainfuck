@@ -1,4 +1,78 @@
 <Project>
+  <!-- The generator matches SourcePath against the
+       BrainfuckLogicalPath metadata of the AdditionalFiles items
+       created below, so make that metadata visible to the compiler
+       as analyzer config options. -->
+  <ItemGroup>
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="BrainfuckLogicalPath" />
+  </ItemGroup>
+
+  <!-- Let IDE fast up-to-date checks notice .bf edits even though
+       the AdditionalFiles items are only created inside a target.
+       Registered from a target so the import order of these targets
+       relative to the BrainfuckProgram items does not matter, and
+       without a Set so the inputs compare against the project's
+       main build output, which the generated code feeds into. -->
+  <Target Name="_AddBrainfuckUpToDateCheckInputs"
+          BeforeTargets="CollectUpToDateCheckInputDesignTime"
+          Condition="'@(BrainfuckProgram)' != ''">
+    <ItemGroup>
+      <UpToDateCheckInput Include="@(BrainfuckProgram)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Item preparation runs on every build (no Inputs/Outputs) so the
+       AdditionalFiles items and their BrainfuckLogicalPath metadata
+       are always present for editorconfig generation and compilation,
+       even when the copy target below is skipped as up-to-date. -->
+  <Target Name="_PrepareBrainfuckAdditionalFiles"
+          BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          Condition="'@(BrainfuckProgram)' != ''">
+    <ItemGroup>
+      <_BrainfuckGeneratedFile Include="@(BrainfuckProgram)">
+        <!-- Keep the relative directory so same-named sources in
+             different directories do not overwrite each other in the
+             intermediate directory, and record it as the default
+             logical path the generator matches SourcePath against. -->
+        <BrainfuckRelativeDir>%(RelativeDir)</BrainfuckRelativeDir>
+        <BrainfuckLogicalPath Condition="'%(BrainfuckProgram.BrainfuckLogicalPath)' != ''">%(BrainfuckProgram.BrainfuckLogicalPath)</BrainfuckLogicalPath>
+        <BrainfuckLogicalPath Condition="'%(BrainfuckProgram.BrainfuckLogicalPath)' == '' and '%(BrainfuckProgram.Link)' != ''">%(BrainfuckProgram.Link)</BrainfuckLogicalPath>
+        <BrainfuckLogicalPath Condition="'%(BrainfuckProgram.BrainfuckLogicalPath)' == '' and '%(BrainfuckProgram.Link)' == ''">%(RelativeDir)%(Filename)%(Extension)</BrainfuckLogicalPath>
+      </_BrainfuckGeneratedFile>
+      <!-- Neutralize '..' segments and drive-letter colons in the
+           relative directory only, so a source above the project
+           directory (or given by absolute path) cannot make the copy
+           escape the intermediate output directory. The intermediate
+           path itself is never rewritten. -->
+      <_BrainfuckGeneratedFile Update="@(_BrainfuckGeneratedFile)"
+          Condition="$([System.String]::Copy('%(_BrainfuckGeneratedFile.BrainfuckRelativeDir)').Contains('..')) or $([System.String]::Copy('%(_BrainfuckGeneratedFile.BrainfuckRelativeDir)').Contains(':'))">
+        <BrainfuckRelativeDir>$([System.String]::Copy('%(_BrainfuckGeneratedFile.BrainfuckRelativeDir)').Replace('../','__/').Replace('..\','__\').Replace(':','_'))</BrainfuckRelativeDir>
+      </_BrainfuckGeneratedFile>
+      <_BrainfuckGeneratedFile Update="@(_BrainfuckGeneratedFile)">
+        <GeneratedPath>$(IntermediateOutputPath)BrainfuckGenerated/%(_BrainfuckGeneratedFile.BrainfuckRelativeDir)%(_BrainfuckGeneratedFile.Filename)%(_BrainfuckGeneratedFile.Extension).bf.txt</GeneratedPath>
+      </_BrainfuckGeneratedFile>
+      <!-- The transform carries the BrainfuckLogicalPath metadata over. -->
+      <AdditionalFiles Include="@(_BrainfuckGeneratedFile->'%(GeneratedPath)')" />
+      <!-- Register the intermediate copies so Clean removes them. -->
+      <FileWrites Include="@(_BrainfuckGeneratedFile->'%(GeneratedPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="GenerateBrainfuckAdditionalFiles"
+          BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          DependsOnTargets="_PrepareBrainfuckAdditionalFiles"
+          Condition="'@(BrainfuckProgram)' != ''"
+          Inputs="@(_BrainfuckGeneratedFile)"
+          Outputs="@(_BrainfuckGeneratedFile->'%(GeneratedPath)')">
+
+    <MakeDir Directories="$(IntermediateOutputPath)BrainfuckGenerated" />
+
+    <!-- Copy .bf source as AdditionalText verbatim (text only, no encoding) -->
+    <Copy SourceFiles="%(_BrainfuckGeneratedFile.FullPath)"
+          DestinationFiles="%(_BrainfuckGeneratedFile.GeneratedPath)"
+          OverwriteReadOnlyFiles="true" />
+  </Target>
+
   <ItemGroup Condition="'$(MSBuildThisPackageRoot)' != ''">
     <Analyzer Include="$(MSBuildThisPackageRoot)analyzers/dotnet/cs/Esolang.Brainfuck.Generator.dll" />
     <Analyzer Include="$(MSBuildThisPackageRoot)analyzers/dotnet/cs/Esolang.Brainfuck.Parser.dll" />

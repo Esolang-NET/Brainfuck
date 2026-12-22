@@ -28,6 +28,21 @@ static partial class Program
 // 0123456789
 ```
 
+Or generate from a `.bf` file. Add the file as a `BrainfuckProgram` item and name it with `SourcePath`:
+
+```xml
+<ItemGroup>
+  <BrainfuckProgram Include="samples\digits.bf" />
+</ItemGroup>
+```
+
+```cs
+[GenerateBrainfuckMethod(SourcePath = "samples/digits.bf")]
+public static partial string? Digits();
+```
+
+Exactly one source must be specified: inline source or `SourcePath`, not both ([BF0014](Rules/BF0014.md)) and not neither ([BF0001](Rules/BF0001.md)). `SourcePath` is matched against the project's AdditionalFiles (the `BrainfuckProgram` item is turned into AdditionalFiles by the package's build targets; a directly added `<AdditionalFiles Include="...">` entry also works): an exact path match wins over a path-suffix match, which wins over a file-name-only match, and a match that is not unique — or only by file name — is reported as [BF0016](Rules/BF0016.md) (Warning) with the first candidate used. A `SourcePath` that matches nothing is [BF0015](Rules/BF0015.md). Set `BrainfuckLogicalPath` metadata on the `BrainfuckProgram` item to name the path the generator matches against when it should differ from the file's project-relative path. The file extension is not validated; any text file can be named. An empty file is a valid empty program (an empty inline source remains [BF0001](Rules/BF0001.md)). Alphabet settings (`Syntax`, custom/legacy token fields, `BrainfuckDefaults`) apply to file source exactly as to inline source.
+
 The top-level statements are the entry point; the generated method lives on the
 `static partial class Program` declaration below them, which merges with the
 `Program` class the compiler generates for the top-level statements. The same
@@ -39,17 +54,18 @@ shape is used by the runnable sample in
 - Determines whether input/output interfaces are required from the source.
 - Supports synchronous and asynchronous method signatures.
 - Supports string, `System.IO.TextReader`/`System.IO.TextWriter`, and `System.IO.Pipelines` based input/output patterns.
+- Generates from inline source or from a `.bf` file named by `SourcePath` (a `BrainfuckProgram` item).
 
 ## Supported Method Signatures
 
 | Category | Supported types |
 | --- | --- |
-| Input parameter | `string`, `System.IO.Pipelines.PipeReader`, `System.IO.TextReader` |
+| Input parameter | `string` / `string?`, `System.IO.Pipelines.PipeReader`, `System.IO.TextReader` |
 | Output parameter | `System.IO.Pipelines.PipeWriter`, `System.IO.TextWriter` |
 | Return type | `void`, `int`, `string`, `string?`, `System.Threading.Tasks.Task`, `System.Threading.Tasks.Task<int>`, `System.Threading.Tasks.Task<string>`, `System.Threading.Tasks.Task<string?>`, `System.Threading.Tasks.ValueTask`, `System.Threading.Tasks.ValueTask<int>`, `System.Threading.Tasks.ValueTask<string>`, `System.Threading.Tasks.ValueTask<string?>`, `System.Collections.Generic.IEnumerable<byte>`, `System.Collections.Generic.IAsyncEnumerable<byte>` |
 | Other parameter | `System.Threading.CancellationToken`, `Microsoft.Extensions.Logging.ILogger`, `Microsoft.Extensions.Logging.ILogger<T>` |
 
-Reader input (`TextReader` / `PipeReader`) and output-sink (`TextWriter` / `PipeWriter`) parameters may also be declared in nullable form (`TextReader?`, `PipeWriter?`, and so on). Passing an actual `null` reader/writer is treated as `TextReader.Null` / `TextWriter.Null` (input reads as EOF, leaving the cell unchanged; output is discarded).
+Reader input (`TextReader` / `PipeReader`) and output-sink (`TextWriter` / `PipeWriter`) parameters may also be declared in nullable form (`TextReader?`, `PipeWriter?`, and so on). Passing an actual `null` reader/writer is treated as `TextReader.Null` / `TextWriter.Null` (input reads as EOF, leaving the cell unchanged; output is discarded). A `string?` input parameter is likewise accepted; passing `null` reads as empty input.
 
 Output-related signatures are allowed even when the source does not contain `.`. In that case nullable string returns (`string?` / `Task<string?>` / `ValueTask<string?>`) produce `null`, non-nullable string returns (`string` / `Task<string>` / `ValueTask<string>`) produce the empty string, byte-sequence returns complete without values, and output parameters (`PipeWriter`/`TextWriter`) are simply left unused.
 
@@ -182,11 +198,11 @@ Use when the consumer needs raw bytes and controls text decoding.
 
 - Do not combine a string return (`string` / `string?` / `Task<string>` / `Task<string?>` / `ValueTask<string>` / `ValueTask<string?>`) with an output parameter (`PipeWriter` or `TextWriter`).
 - Do not combine `IEnumerable<byte>` / `IAsyncEnumerable<byte>` returns with an output parameter (`PipeWriter` or `TextWriter`).
-- Do not combine input sources in the same method. Choose one of: `string`, `PipeReader`, `TextReader`.
+- Do not combine input sources in the same method. Choose one of: `string` / `string?`, `PipeReader`, `TextReader`.
 - Use at most one output sink parameter. Choose one of: `PipeWriter`, `TextWriter`.
 - Use at most one `CancellationToken`.
 - Use at most one logger parameter (`ILogger` / `ILogger<T>`); see Logger Support below for the other places a logger can come from.
-- If source contains `,`, one input parameter (`string`, `PipeReader`, or `TextReader`) is required.
+- If source contains `,`, one input parameter (`string` / `string?`, `PipeReader`, or `TextReader`) is required.
 - If source contains `.`, one output target is required: a string return (`string` / `string?` / `Task<string>` / `Task<string?>` / `ValueTask<string>` / `ValueTask<string?>`), `IEnumerable<byte>`, `IAsyncEnumerable<byte>`, `PipeWriter`, or `TextWriter`.
 - If source does not contain `.`, output-related signatures are still valid and produce no output; an unused `PipeWriter`/`TextWriter` parameter produces BF0012 (Hidden).
 - If source does not contain `,`, input parameters are still accepted but produce BF0009 (Hidden).
@@ -211,6 +227,7 @@ Current sample methods in `samples/Generator.UseConsole/Esolang.Brainfuck.Genera
 - `PipeWriter` output pattern.
 - `TextWriter` output pattern.
 - Custom Brainfuck token mapping pattern.
+- External `.bf` file pattern (`SourcePath` with a `BrainfuckProgram` item).
 
 Example output:
 
@@ -226,6 +243,7 @@ SampleMethod10: B
 SampleMethod4: Z
 SampleMethod11: 0123456789
 SampleMethod5: 0123456789
+SampleMethod12: 0123456789
 ```
 
 ## Logger Support
@@ -351,7 +369,7 @@ The same alphabet model is available at runtime as `BrainfuckAlphabet` in the Pa
 
 | ID | Meaning |
 | --- | --- |
-| [BF0001](Rules/BF0001.md) | Invalid value parameter on attribute. |
+| [BF0001](Rules/BF0001.md) | Invalid source parameter: neither inline source nor `SourcePath`, either of them null, empty inline source, or blank `SourcePath` (Error). |
 | [BF0002](Rules/BF0002.md) | Unsupported return type. |
 | [BF0003](Rules/BF0003.md) | Unsupported parameter type. |
 | [BF0004](Rules/BF0004.md) | Duplicate unsupported parameter pattern. |
@@ -364,7 +382,9 @@ The same alphabet model is available at runtime as `BrainfuckAlphabet` in the Pa
 | [BF0011](Rules/BF0011.md) | Method must be partial. |
 | [BF0012](Rules/BF0012.md) | Output parameter provided but source does not contain the output command (Hidden). |
 | [BF0013](Rules/BF0013.md) | Invalid alphabet specification (Error). |
-| [BF0014](Rules/BF0014.md) | Conflicting specification (Error). |
+| [BF0014](Rules/BF0014.md) | Conflicting specification: inline source with `SourcePath`, or a predefined `Syntax` with token fields (Error). |
+| [BF0015](Rules/BF0015.md) | Source file not found in AdditionalFiles (Error). |
+| [BF0016](Rules/BF0016.md) | Ambiguous source file match; first candidate used (Warning). |
 
 ## See also
 

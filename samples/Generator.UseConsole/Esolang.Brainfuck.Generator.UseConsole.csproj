@@ -24,4 +24,11 @@
     </ItemGroup>
   </Target>
 
+  <ItemGroup>
+    <BrainfuckProgram Include="samples\digits.bf" />
+  </ItemGroup>
+
+  <!-- ProjectReference does not bring buildTransitive targets, so import local targets explicitly. -->
+  <Import Project="..\..\Generator\buildTransitive\Esolang.Brainfuck.Generator.targets" Condition="Exists('..\..\Generator\buildTransitive\Esolang.Brainfuck.Generator.targets')" />
+
 </Project>
