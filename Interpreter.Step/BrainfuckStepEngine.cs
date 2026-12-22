@@ -81,7 +81,7 @@ public static class BrainfuckStepEngine
         => BrainfuckStateToken.TryInspect(
                 state, source, maxSourceLength, maxTapeLength,
                 cancellationToken, out var envelope, out var error)
-            ? new BrainfuckStateResult("ok", envelope, null)
+            ? new BrainfuckStateResult("completed", envelope, null)
             : InvalidState(error);
 
     /// <summary>

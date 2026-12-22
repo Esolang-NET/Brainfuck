@@ -161,7 +161,7 @@ public class CustomSyntaxAndStateTests
             await Assert.That(run.Error ?? string.Empty).Contains("legacy syntax");
 
             var inspected = await BrainfuckMcpTools.StateAsync(state: token);
-            await Assert.That(inspected.Status).IsEqualTo("ok");
+            await Assert.That(inspected.Status).IsEqualTo("completed");
             await Assert.That(inspected.State?.CustomAlphabet).IsNotNull();
         }
     }
@@ -241,7 +241,7 @@ public class CustomSyntaxAndStateTests
 
         var result = await BrainfuckMcpTools.StateAsync(state: paused.StateToken);
 
-        await Assert.That(result.Status).IsEqualTo("ok");
+        await Assert.That(result.Status).IsEqualTo("completed");
         await Assert.That(result.Error).IsNull();
         var state = result.State ?? throw new InvalidOperationException("state missing");
         await Assert.That(state.FormatVersion).IsEqualTo(1);
@@ -266,14 +266,14 @@ public class CustomSyntaxAndStateTests
         await Assert.That(paused.StateToken).IsNotNull();
 
         var result = await BrainfuckMcpTools.StateAsync(state: paused.StateToken);
-        await Assert.That(result.Status).IsEqualTo("ok");
+        await Assert.That(result.Status).IsEqualTo("completed");
         await Assert.That(result.State?.Source).IsNull();
         await Assert.That(result.State?.SourceHash).IsNotNull();
         await Assert.That(result.State?.SourceHash?.Length).IsEqualTo(32);
 
         var matching = await BrainfuckMcpTools.StateAsync(
             state: paused.StateToken, source: "++>+.");
-        await Assert.That(matching.Status).IsEqualTo("ok");
+        await Assert.That(matching.Status).IsEqualTo("completed");
 
         var mismatched = await BrainfuckMcpTools.StateAsync(
             state: paused.StateToken, source: "++>+");
@@ -450,12 +450,12 @@ public class CustomSyntaxAndStateTests
             out var token, out _)).IsTrue();
 
         var completed = await BrainfuckMcpTools.StateAsync(state: token);
-        await Assert.That(completed.Status).IsEqualTo("ok");
+        await Assert.That(completed.Status).IsEqualTo("completed");
         await Assert.That(completed.State?.State.SequenceIndex).IsEqualTo(2);
 
         var matching = await BrainfuckMcpTools.StateAsync(
             state: token, source: "+.");
-        await Assert.That(matching.Status).IsEqualTo("ok");
+        await Assert.That(matching.Status).IsEqualTo("completed");
 
         var mismatched = await BrainfuckMcpTools.StateAsync(
             state: token, source: "+");
