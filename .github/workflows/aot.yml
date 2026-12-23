@@ -78,6 +78,14 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+          # No packages.lock.json in this repo; package version pins live in
+          # Directory.Build.targets/.props, so hash those plus every csproj.
+          # A pin bump (e.g. Abstractions) therefore misses and restores fresh.
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Directory.Build.targets
 
       - name: Add GitHub Packages NuGet source
         env:
