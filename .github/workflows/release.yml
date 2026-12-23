@@ -420,7 +420,10 @@ jobs:
       # Register a GitHub artifact metadata storage record for every staged
       # .nupkg (symbol packages excluded), linking its SHA-256 digest to its
       # nuget.org location; GitHub matches the provenance attestation to the
-      # record by digest. continue-on-error because the metadata is ancillary
+      # record by digest. The storage record's `repository` is the repository
+      # name within the registry, so it carries the NuGet package ID (without
+      # it the linked artifacts page shows "None detected"). continue-on-error
+      # because the metadata is ancillary
       # information — reaching NuGet staging above is the release-critical
       # path, and a registration failure stays visible in this step's log
       # without blocking GitHub Packages or the GitHub Release.
@@ -469,6 +472,7 @@ jobs:
             echo "Registering $id $version ($digest)"
             gh api --method POST "orgs/${{ github.repository_owner }}/artifacts/metadata/storage-record" \
               -f name="$id" \
+              -f repository="$id" \
               -f digest="$digest" \
               -f registry_url="https://www.nuget.org/" \
               -f version="$version" \
