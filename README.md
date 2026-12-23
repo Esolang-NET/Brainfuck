@@ -80,8 +80,11 @@ an opaque state token, through either host:
   of `brainfuck_step` (same semantics and, with `--json`, the same result
   shape), bounded root execution (`--state` / `--max-steps`) mirrors
   `brainfuck_run`, and the `state` subcommand prints a token's contents as
-  the same short-key JSON envelope `brainfuck_state` returns. Syntax is
-  selected with `--syntax-preset standard|ook` plus individual
+  the same short-key JSON envelope `brainfuck_state` returns; the reverse
+  direction, `state --from-json JSON` (or `-` for stdin), validates such
+  an envelope and issues a token from it (unreleased; the MCP tool stays
+  inspection-only). Syntax
+  is selected with `--syntax-preset standard|ook` plus individual
   `--syntax-*` overrides. See the [CLI README](./Interpreter/README.md).
 
 State tokens are interchangeable between the CLI and the MCP server, with

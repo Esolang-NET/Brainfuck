@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `Esolang.Brainfuck.Processor` (net10.0 and later) / `dotnet-brainfuck`: state JSON can now be turned back into a state token. The synchronous `BrainfuckStateToken.TryGetState` / `TrySetState` pair converts between a token and the short-key envelope (`BrainfuckStateJson`) in both directions, with a warning list (`BrainfuckStateJsonWarning`: `BrainfuckStateJsonWarningCode` + message) as the second `out` parameter — a rejection returns `false` with the reasons as warnings, success an empty list. `TrySetState` accepts JSON text (strict reader: unknown, duplicate, missing, or wrongly typed fields are rejected; omitted fields read as their null/false/0 defaults) or an envelope record, then validates the state as resumable: the source must be embedded (`sr`; a hash-only `sh` envelope is rejected), a `cu` alphabet must be non-empty and pairwise distinct (the legacy empty/duplicate form is rejected at encode time), and a completed state (`pc` at the end of the program) is rejected. Structural checks cover the format version and language tag, `sr`/`sh` and `sy`/`cu` exclusivity, counter, tape-cell, tape-length, pointer, instruction-index, and last-command ranges; the issued token is decoded again under the alphabet-only resume policy and compared with the requested state before it is returned. The CLI exposes this as `dotnet-brainfuck state --from-json JSON` (`-` reads stdin): the token goes to stdout, warnings to stderr as `warning: [Code] message`, exit `1` on rejection. There is no `--force` and no MCP reverse tool: Brainfuck has no fingerprint state, so the envelope has no lossy field for a force flag to restore, and `brainfuck_state` stays inspection-only.
+
 ## [4.2.0] - 2026-12-23
 
 ### Added

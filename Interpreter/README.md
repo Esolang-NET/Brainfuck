@@ -46,6 +46,7 @@ dotnet-brainfuck step "++[>++<-]>." --steps 10
 | `dotnet-brainfuck parse <source>` | Print parsed sequence and syntax fragments. |
 | `dotnet-brainfuck step [source] [--steps N]` | Execute up to a total step count and show the machine state. |
 | `dotnet-brainfuck state <token>` | Inspect a state token read-only and print its contents as JSON. |
+| `dotnet-brainfuck state --from-json <json>` | Validate state JSON (`-` reads stdin) and issue a state token from it. |
 
 ## Step Subcommand
 
@@ -160,6 +161,19 @@ preset name, or a preset combined with
 `--syntax-no-use-default-value`, is still an error). A malformed, tampered, or other-language token prints the
 `invalid_request` result JSON (`status`/`state`/`error`, the
 `brainfuck_state` shape) on stdout and exits `1`.
+
+The reverse direction (unreleased) is `state --from-json JSON`, or
+`state --from-json -` to read the JSON from stdin: the envelope is
+validated and the issued state token is printed on stdout, with any
+warnings on stderr as `warning: [Code] message`. The source must be
+embedded (`sr`); a hash-only (`sh`) envelope is rejected, as are a
+legacy `cu` alphabet (empty or duplicate token) and a completed state
+(`pc` at the end of the program). Unknown, duplicate, missing, or
+wrongly typed fields are rejected, and the issued token is decoded
+again and compared with the requested state before it is printed.
+There is no `--force`: Brainfuck state JSON has no lossy fingerprint
+state to restore, so there is nothing for a force flag to override.
+The MCP `brainfuck_state` tool stays inspection-only.
 
 ## Exit Codes
 

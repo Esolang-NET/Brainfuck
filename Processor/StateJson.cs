@@ -3,13 +3,15 @@
 // disabled/duplicate command tokens that BrainfuckAlphabet
 // cannot express); FromAlphabet is the migration surface.
 #pragma warning disable CS0618
-// Read-only JSON view of a Brainfuck state (token -> JSON), in the
-// short-key envelope shared in shape with the other Esolang-NET
-// languages. Like the state token API it is net10.0 and later only.
-// The keys are one or two characters and null / false / 0 fields are
-// omitted, so the JSON stays small; it is meant for machines (the
-// CLI `state` subcommand, the MCP `brainfuck_state` tool), not as a
-// human-readable report, and there is no JSON -> token direction.
+// JSON view of a Brainfuck state, in the short-key envelope
+// shared in shape with the other Esolang-NET languages. Like the
+// state token API it is net10.0 and later only. The keys are one
+// or two characters and null / false / 0 fields are omitted, so
+// the JSON stays small; it is meant for machines (the CLI `state`
+// subcommand, the MCP `brainfuck_state` tool), not as a
+// human-readable report. The reverse direction (JSON -> token)
+// lives in StateJsonConversion.cs (TrySetState); the MCP tool
+// stays inspection-only.
 #if NET10_0_OR_GREATER
 using System.ComponentModel;
 using System.Text;
@@ -22,8 +24,10 @@ using Esolang.Processor;
 namespace Esolang.Brainfuck.Processor;
 
 /// <summary>
-/// The state JSON envelope for a Brainfuck state: a read-only,
-/// short-key view of a state token's contents. Fields that are
+/// The state JSON envelope for a Brainfuck state: a short-key
+/// view of a state token's contents, and the input shape
+/// <see cref="BrainfuckStateToken.TrySetState(BrainfuckStateJson, out string?, out System.Collections.Generic.IReadOnlyList{BrainfuckStateJsonWarning})"/>
+/// issues a token from. Fields that are
 /// <see langword="null"/>, <see langword="false"/>, or <c>0</c> are
 /// omitted when serialized, so an omitted field reads as that
 /// default. The syntax is reported next to the source (characters
