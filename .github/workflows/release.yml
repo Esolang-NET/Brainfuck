@@ -474,7 +474,7 @@ jobs:
               -f version="$version" \
               -f artifact_url="https://www.nuget.org/packages/${id}/${version}" \
               -f status="active" \
-              -f github_repository="${{ github.repository }}"
+              -f github_repository="${{ github.event.repository.name }}"
           done
 
       - name: Publish to GitHub Packages
