@@ -134,6 +134,15 @@ jobs:
     name: publish-packages-and-release
     needs: build-aot
     runs-on: ubuntu-latest
+    # Job-level permissions replace the top-level ones, so repeat them here
+    # and add artifact-metadata for the storage-record registration below;
+    # the build-aot matrix does not need that write access.
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -406,6 +415,66 @@ jobs:
           done
           for pkg in artifacts/nuget/*.nupkg; do
             stage_nupkg "$pkg"
+          done
+
+      # Register a GitHub artifact metadata storage record for every staged
+      # .nupkg (symbol packages excluded), linking its SHA-256 digest to its
+      # nuget.org location; GitHub matches the provenance attestation to the
+      # record by digest. continue-on-error because the metadata is ancillary
+      # information — reaching NuGet staging above is the release-critical
+      # path, and a registration failure stays visible in this step's log
+      # without blocking GitHub Packages or the GitHub Release.
+      - name: Register artifact metadata storage records
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pkgs=()
+          for pkg in artifacts/aot/*.nupkg artifacts/meta/*.nupkg artifacts/nuget/*.nupkg; do
+            case "$pkg" in
+              *.snupkg) continue ;;
+            esac
+            pkgs+=("$pkg")
+          done
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "::error::No .nupkg files found to register"
+            exit 1
+          fi
+          for pkg in "${pkgs[@]}"; do
+            file=$(basename "$pkg")
+            base=${file%.nupkg}
+            # The package ID may contain dots and a RID suffix (e.g.
+            # dotnet-brainfuck.win-x64.4.2.0, Esolang.Brainfuck.Parser.4.2.0),
+            # so the version is the trailing numeric part: the first purely
+            # numeric dot-segment starts it, and everything after it
+            # (including any prerelease segments) belongs to the version.
+            IFS='.' read -r -a parts <<<"$base"
+            version_start=-1
+            for i in "${!parts[@]}"; do
+              if [[ "${parts[$i]}" =~ ^[0-9]+$ ]]; then
+                version_start=$i
+                break
+              fi
+            done
+            if [ "$version_start" -le 0 ]; then
+              echo "::error::Cannot split package ID and version from file name: $file"
+              exit 1
+            fi
+            id=$(IFS='.'; echo "${parts[*]:0:$version_start}")
+            version=$(IFS='.'; echo "${parts[*]:$version_start}")
+            digest="sha256:$(sha256sum "$pkg" | awk '{print $1}')"
+            echo "Registering $id $version ($digest)"
+            gh api --method POST "orgs/${{ github.repository_owner }}/artifacts/metadata/storage-record" \
+              -f name="$id" \
+              -f digest="$digest" \
+              -f registry_url="https://www.nuget.org/" \
+              -f version="$version" \
+              -f artifact_url="https://www.nuget.org/packages/${id}/${version}" \
+              -f status="active" \
+              -f github_repository="${{ github.repository }}"
           done
 
       - name: Publish to GitHub Packages
