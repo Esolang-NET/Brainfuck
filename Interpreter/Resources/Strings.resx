@@ -144,12 +144,24 @@
     <value>--syntax-preset cannot be combined with --syntax-no-use-default-value.</value>
   </data>
   <data name="StateCommandDescription" xml:space="preserve">
-    <value>inspect a state token read-only and print its contents as JSON (short keys; null / false / 0 fields omitted).</value>
+    <value>inspect a state token read-only and print its contents as JSON (short keys; null / false / 0 fields omitted), or with --from-json issue a state token from such JSON.</value>
   </data>
   <data name="StateTokenArgumentDescription" xml:space="preserve">
-    <value>state token from an earlier step or run result.</value>
+    <value>state token from an earlier step or run result; omit it when using --from-json.</value>
   </data>
   <data name="StateSourceOptionDescription" xml:space="preserve">
     <value>optional source checked against the token (a hash-only token does not require it for inspection).</value>
+  </data>
+  <data name="StateFromJsonOptionDescription" xml:space="preserve">
+    <value>state JSON to issue a token from (- reads stdin); the source must be embedded as sr. Warnings go to stderr, the token to stdout.</value>
+  </data>
+  <data name="StateTokenAndFromJsonError" xml:space="preserve">
+    <value>give either a state token or --from-json, not both.</value>
+  </data>
+  <data name="StateTokenOrFromJsonRequiredError" xml:space="preserve">
+    <value>a state token or --from-json is required.</value>
+  </data>
+  <data name="StateSourceWithFromJsonError" xml:space="preserve">
+    <value>--source cannot be combined with --from-json; the JSON carries its source as sr.</value>
   </data>
 </root>

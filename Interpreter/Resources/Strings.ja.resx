@@ -144,12 +144,24 @@
     <value>--syntax-preset と --syntax-no-use-default-value は併用できません。</value>
   </data>
   <data name="StateCommandDescription" xml:space="preserve">
-    <value>state token を読み取り専用で検査し、内容を JSON で表示します（短いキー、null / false / 0 のフィールドは省略）。</value>
+    <value>state token を読み取り専用で検査し、内容を JSON で表示します（短いキー、null / false / 0 のフィールドは省略）。--from-json では逆に、その JSON から state token を発行します。</value>
   </data>
   <data name="StateTokenArgumentDescription" xml:space="preserve">
-    <value>以前の step / run 結果の state token。</value>
+    <value>以前の step / run 結果の state token。--from-json 使用時は省略します。</value>
   </data>
   <data name="StateSourceOptionDescription" xml:space="preserve">
     <value>任意。指定すると token と照合します（ハッシュのみ token の検査には不要）。</value>
+  </data>
+  <data name="StateFromJsonOptionDescription" xml:space="preserve">
+    <value>token を発行する state JSON（- で標準入力から読みます）。ソースは sr として埋め込まれている必要があります。警告は標準エラー、token は標準出力に出ます。</value>
+  </data>
+  <data name="StateTokenAndFromJsonError" xml:space="preserve">
+    <value>state token と --from-json はどちらか一方だけを指定してください。</value>
+  </data>
+  <data name="StateTokenOrFromJsonRequiredError" xml:space="preserve">
+    <value>state token または --from-json が必要です。</value>
+  </data>
+  <data name="StateSourceWithFromJsonError" xml:space="preserve">
+    <value>--source は --from-json と併用できません。JSON はソースを sr として含みます。</value>
   </data>
 </root>

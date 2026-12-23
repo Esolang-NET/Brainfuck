@@ -480,22 +480,35 @@ public static class BrainfuckInterpreterExtensions
     };
 
     /// <summary>
-    /// Adds the <c>state</c> subcommand: inspect a state token
-    /// read-only and print its contents as the state JSON envelope
+    /// Adds the <c>state</c> subcommand, both directions of the
+    /// state JSON envelope. With a token argument it inspects the
+    /// token read-only and prints its contents as the envelope
     /// (one- or two-character keys, <see langword="null"/> /
     /// <see langword="false"/> / <c>0</c> fields omitted; the same
     /// envelope the MCP <c>brainfuck_state</c> tool returns in its
-    /// <c>state</c> field) on stdout. A hash-only token needs no
+    /// <c>state</c> field) on stdout: a hash-only token needs no
     /// source (the envelope reports the stored hash; an optional
-    /// <c>--source</c> is checked against the token), a completed
-    /// state and a legacy syntax are reported as stored, and the
-    /// syntax options do not apply: the token carries its syntax
-    /// (an unknown preset name or a preset combined with
-    /// <c>--syntax-no-use-default-value</c> is still an error, as on
-    /// every surface). A malformed, tampered, or other-language
-    /// token prints the
+    /// <c>--source</c> is checked against the token), and a
+    /// completed state and a legacy syntax are reported as stored.
+    /// With <c>--from-json JSON</c> (or <c>--from-json -</c> to
+    /// read the JSON from stdin) it runs the reverse direction:
+    /// the envelope is validated and the issued state token is
+    /// printed on stdout, with any warnings on stderr. That
+    /// direction requires the embedded source (<c>sr</c>; a
+    /// hash-only <c>sh</c> envelope is rejected), rejects a legacy
+    /// <c>cu</c> alphabet (empty or duplicate token) and a
+    /// completed state, and has no <c>--force</c>: Brainfuck state
+    /// JSON has no lossy fingerprint state to restore, so there is
+    /// nothing for a force flag to override. The MCP
+    /// <c>brainfuck_state</c> tool stays inspection-only. The
+    /// syntax options do not apply in either direction: the token
+    /// or the JSON carries its syntax (an unknown preset name or a
+    /// preset combined with <c>--syntax-no-use-default-value</c>
+    /// is still an error, as on every surface). A malformed,
+    /// tampered, or other-language token prints the
     /// <c>invalid_request</c> result JSON on stdout and exits
-    /// <c>1</c>.
+    /// <c>1</c>; a rejected <c>--from-json</c> prints its warnings
+    /// on stderr and exits <c>1</c>.
     /// </summary>
     /// <param name="rootCommand">The target root command.</param>
     /// <param name="option">The syntax option binder, used to validate the preset selection.</param>
@@ -505,9 +518,10 @@ public static class BrainfuckInterpreterExtensions
         where T : Command
     {
         var stateCommand = new Command("state", SR.Get("StateCommandDescription"));
-        var tokenArgument = new Argument<string>("token")
+        var tokenArgument = new Argument<string?>("token")
         {
             Description = SR.Get("StateTokenArgumentDescription"),
+            Arity = ArgumentArity.ZeroOrOne,
         };
         stateCommand.Arguments.Add(tokenArgument);
         var sourceOption = new Option<string?>("--source")
@@ -517,29 +531,75 @@ public static class BrainfuckInterpreterExtensions
             Recursive = false,
         };
         stateCommand.Options.Add(sourceOption);
-        stateCommand.SetAction((result, cancellationToken) =>
+        var fromJsonOption = new Option<string?>("--from-json")
+        {
+            Description = SR.Get("StateFromJsonOptionDescription"),
+            DefaultValueFactory = _ => null,
+            Recursive = false,
+        };
+        stateCommand.Options.Add(fromJsonOption);
+        stateCommand.SetAction(async (result, cancellationToken) =>
         {
             var output = result.InvocationConfiguration.Output;
+            var error = result.InvocationConfiguration.Error;
             if (option.GetSyntaxValidationError(result) is { } syntaxError)
             {
                 output.WriteLine(JsonSerializer.Serialize(
                     BrainfuckStepEngine.InvalidState(syntaxError),
                     BrainfuckStepJsonContext.Default.BrainfuckStateResult));
-                return Task.FromResult(1);
+                return 1;
+            }
+            var token = result.GetValue(tokenArgument);
+            var fromJson = result.GetValue(fromJsonOption);
+            var source = result.GetValue(sourceOption);
+            var usageError = token is not null && fromJson is not null
+                ? SR.Get("StateTokenAndFromJsonError")
+                : token is null && fromJson is null
+                    ? SR.Get("StateTokenOrFromJsonRequiredError")
+                    : fromJson is not null && source is not null
+                        ? SR.Get("StateSourceWithFromJsonError")
+                        : null;
+            if (usageError is not null)
+            {
+                error.WriteLine(usageError);
+                return 1;
+            }
+            if (fromJson is not null)
+            {
+                try
+                {
+                    var json = fromJson == "-"
+                        ? await Console.In.ReadToEndAsync(cancellationToken)
+                        : fromJson;
+                    var issued = BrainfuckStateToken.TrySetState(
+                        json, out var stateToken, out var warnings);
+                    foreach (var warning in warnings)
+                        error.WriteLine($"warning: [{warning.Code}] {warning.Message}");
+                    if (!issued)
+                        return 1;
+                    output.WriteLine(stateToken);
+                    return 0;
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested)
+                {
+                    // Ctrl+C: exit quietly with the shell convention code.
+                    return 130;
+                }
             }
             var inspection = BrainfuckStepEngine.InspectState(
-                result.GetRequiredValue(tokenArgument),
-                result.GetValue(sourceOption),
+                token!,
+                source,
                 maxSourceLength: int.MaxValue, maxTapeLength: int.MaxValue,
                 cancellationToken);
             if (inspection.State is { } envelope)
             {
                 output.WriteLine(envelope.ToJsonString());
-                return Task.FromResult(0);
+                return 0;
             }
             output.WriteLine(JsonSerializer.Serialize(
                 inspection, BrainfuckStepJsonContext.Default.BrainfuckStateResult));
-            return Task.FromResult(1);
+            return 1;
         });
         rootCommand.Add(stateCommand);
         return rootCommand;
