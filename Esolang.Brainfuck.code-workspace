@@ -13,12 +13,20 @@
 			"name": "Esolang.Brainfuck.Generator.Tests"
 		},
 		{
+			"path": "Generator.CoverageProbe",
+			"name": "Esolang.Brainfuck.Generator.CoverageProbe"
+		},
+		{
 			"name": "samples/Esolang.Brainfuck.Generator.UseConsole",
 			"path": "samples/Generator.UseConsole"
 		},
 		{
 			"path": "Interpreter",
 			"name": "Esolang.Brainfuck.Interpreter"
+		},
+		{
+			"path": "Interpreter.Step",
+			"name": "Esolang.Brainfuck.Interpreter.Step"
 		},
 		{
 			"path": "Interpreter.Tests",
@@ -68,8 +76,10 @@
 			"Generator": true,
 			"Generator.Tests": true,
 			"Generator.UseConsole": true,
+			"Generator.CoverageProbe": true,
 			"Interpreter": true,
 			"Interpreter.Tests": true,
+			"Interpreter.Step": true,
 			"Interpreter.Mcp": true,
 			"Interpreter.Mcp.Tests": true,
 			"Parser": true,
