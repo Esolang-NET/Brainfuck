@@ -2,7 +2,7 @@
 
 Brainfuck processor.
 
-> **Note:** This README describes 4.2.0. The step events
+> **Note:** This README describes 4.3.0. The step events
 > (`emitStepEvents`) and the state-token API below are new in 4.0.0 and
 > are not available in 3.2.2. State-to-JSON inspection
 > (`BrainfuckStateToken.TryInspect` / `ToStateJson`), the
