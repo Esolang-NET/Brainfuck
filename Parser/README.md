@@ -2,7 +2,7 @@
 
 Brainfuck source parser.
 
-> **Note:** This README describes 4.2.0. The deprecation of
+> **Note:** This README describes 4.3.0. The deprecation of
 > `BrainfuckOptions` / `IBrainfuckOptions` / `BrainfuckOptionsDefault`
 > and the `ReadOnlyMemory<char>` `FromAlphabet` form are new in 4.2.0.
 
